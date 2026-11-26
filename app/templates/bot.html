@@ -17,12 +17,23 @@
 <form method="post" action="/bots/{{ bot.id }}/settings" style="margin-top:14px">
   <div class="card">
     <h3>ShamCash</h3>
+    <p>هذه الأسرار تظهر للاعب عند الشحن.</p>
     <label>Secret 1</label>
     <input name="shamcash_secret1" value="{{ bot.shamcash_secret1 }}">
     <label>Secret 2</label>
     <input name="shamcash_secret2" value="{{ bot.shamcash_secret2 }}">
     <label>Secret 3</label>
     <input name="shamcash_secret3" value="{{ bot.shamcash_secret3 }}">
+  </div>
+  <div class="card">
+    <h3>Agent API</h3>
+    <p>لإنشاء الحساب على المنصة.</p>
+    <label>Base URL</label>
+    <input name="agent_base_url" value="{{ bot.agent_base_url or '' }}" placeholder="https://agents.wolf4bet.com">
+    <label>Agent username</label>
+    <input name="agent_username" value="{{ bot.agent_username or '' }}">
+    <label>Agent password</label>
+    <input name="agent_password" value="{{ bot.agent_password or '' }}">
   </div>
   <div class="card">
     <h3>الأسعار</h3>

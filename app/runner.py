@@ -90,7 +90,7 @@ def menu() -> ReplyKeyboardMarkup:
         keyboard=[
             [KeyboardButton(text="إنشاء حساب")],
             [KeyboardButton(text="حساباتي")],
-            [KeyboardButton(text="شحن"), KeyboardButton(text="سحب")],
+            [KeyboardButton(text="شحن ShamCash"), KeyboardButton(text="سحب")],
             [KeyboardButton(text="كوبون"), KeyboardButton(text="الأرصدة")],
             [KeyboardButton(text="الدعم")],
         ],
@@ -114,6 +114,75 @@ def _player(info: dict, message: Message) -> dict:
     })
     row["username"] = message.from_user.username or row["username"]
     return row
+
+
+def _shamcash_text(info: dict, amount: float) -> str:
+    rate = float(info.get("syp_rate") or 0)
+    syp = round(amount * rate) if rate else 0
+    secrets = [info.get("shamcash_secret1"), info.get("shamcash_secret2"), info.get("shamcash_secret3")]
+    secrets = [s for s in secrets if s]
+    lines = [
+        "شحن ShamCash",
+        f"المبلغ: {amount} USD",
+        f"سعر الدولار: {rate or '—'}",
+        f"ادفع تقريباً: {syp} ل.س" if syp else "سعر الدولار غير جاهز بعد",
+    ]
+    if secrets:
+        lines.append("انسخ أحد الأسرار وادفع:")
+        lines.extend(secrets)
+    else:
+        lines.append("المالك لم يضع أسرار ShamCash بعد.")
+    lines.append("بعد الدفع أرسل رقم العملية.")
+    return "\n".join(lines)
+
+
+def _register_on_platform(info: dict, username: str, password: str) -> str:
+    base = (info.get("agent_base_url") or "").rstrip("/")
+    agent_user = info.get("agent_username") or ""
+    agent_pass = info.get("agent_password") or ""
+    if not (base and agent_user and agent_pass):
+        return "الحساب المحلي جاهز. Agent API غير مضبوط على الموقع."
+    try:
+        req = urllib.request.Request(
+            f"{base}/global/api/UserApi/signIn",
+            data=json.dumps({"username": agent_user, "password": agent_pass}).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        with urllib.request.urlopen(req, timeout=25) as resp:
+            data = json.loads(resp.read().decode())
+        result = data.get("result") if isinstance(data, dict) else None
+        if not isinstance(result, dict) or not result.get("accessToken"):
+            return "فشل دخول الوكيل. راجع بيانات Agent API."
+        token = result["accessToken"]
+        parent_id = ""
+        try:
+            import base64
+            payload = token.split(".")[1]
+            payload += "=" * (4 - len(payload) % 4)
+            claims = json.loads(base64.urlsafe_b64decode(payload))
+            parent_id = str(claims.get("affiliateId") or "")
+        except Exception:
+            parent_id = ""
+        body = {
+            "player": {
+                "email": f"{username}@dogs.bet",
+                "password": password + "Aa1!",
+                "parentId": parent_id or "2862323",
+                "login": username,
+            }
+        }
+        req2 = urllib.request.Request(
+            f"{base}/global/api/UserApi/registerPlayer",
+            data=json.dumps(body).encode(),
+            headers={"Content-Type": "application/json", "Authorization": f"Bearer {token}"},
+        )
+        with urllib.request.urlopen(req2, timeout=25) as resp2:
+            created = json.loads(resp2.read().decode())
+        if created.get("result") in (1, True) or created.get("status") is True:
+            return "تم إنشاء الحساب على المنصة."
+        return "المنصة رفضت الحساب. جرّب اسماً آخر."
+    except Exception as exc:
+        return f"تعذر الاتصال بالمنصة: {exc}"
 
 
 def _limits(info: dict) -> tuple[float, float]:
@@ -221,7 +290,7 @@ async def start_bot(bot_id: str, info: dict) -> None:
         state = _states.get((bot_id, message.chat.id), {})
         step = state.get("step")
 
-        if text in {"إنشاء حساب", "حساباتي", "شحن", "سحب", "كوبون", "الأرصدة", "الدعم", "/start"}:
+        if text in {"إنشاء حساب", "حساباتي", "شحن", "شحن ShamCash", "سحب", "كوبون", "الأرصدة", "الدعم", "/start"}:
             _states.pop((bot_id, message.chat.id), None)
             step = None
 
@@ -230,9 +299,10 @@ async def start_bot(bot_id: str, info: dict) -> None:
             password = uuid.uuid4().hex[:8]
             player["accounts"].append({"username": username, "password": password})
             save_bots(_store)
+            platform = await asyncio.to_thread(_register_on_platform, info, username, password)
             _states.pop((bot_id, message.chat.id), None)
             await message.answer(
-                f"تم إنشاء الحساب\nالمستخدم: {username}\nكلمة المرور: {password}",
+                f"تم إنشاء الحساب\nالمستخدم: {username}\nكلمة المرور: {password}\n{platform}",
                 reply_markup=menu(),
             )
             return
@@ -246,22 +316,8 @@ async def start_bot(bot_id: str, info: dict) -> None:
             if amount < lo or amount > hi:
                 await message.answer(f"المبلغ يجب أن يكون بين {lo} و {hi}.")
                 return
-            rate = float(info.get("syp_rate") or 0)
-            syp = round(amount * rate) if rate else 0
-            secrets = [info.get("shamcash_secret1"), info.get("shamcash_secret2"), info.get("shamcash_secret3")]
-            secrets = [s for s in secrets if s]
             _states[(bot_id, message.chat.id)] = {"step": "deposit_tx", "amount": amount}
-            lines = [
-                f"المبلغ: {amount} USD",
-                f"سعر الدولار: {rate}",
-                f"المطلوب تقريباً: {syp} ل.س" if syp else "سعر الدولار غير جاهز بعد",
-                "حول عبر ShamCash ثم أرسل رقم العملية.",
-            ]
-            if secrets:
-                lines.append("الأسرار:\n" + "\n".join(secrets))
-            else:
-                lines.append("لا توجد أسرار ShamCash لهذا البوت بعد. المالك يضيفها من الموقع.")
-            await message.answer("\n".join(lines))
+            await message.answer(_shamcash_text(info, amount))
             return
         if step == "deposit_tx":
             info.setdefault("bot_deposits", [])
@@ -336,7 +392,7 @@ async def start_bot(bot_id: str, info: dict) -> None:
             lines = [f"{a['username']} / {a['password']}" for a in player["accounts"]]
             await message.answer("حساباتك:\n" + "\n".join(lines), reply_markup=menu())
             return
-        if text == "شحن":
+        if text in {"شحن", "شحن ShamCash"}:
             _states[(bot_id, message.chat.id)] = {"step": "deposit_amount"}
             lo, hi = _limits(info)
             await message.answer(f"أرسل مبلغ الشحن بالدولار. الحد {lo} - {hi}.")
