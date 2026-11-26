@@ -7,15 +7,22 @@ Web panel for the owner and cashiers.
 - **Owner** — bots, users, ShamCash secrets, and prices.
 - **Cashier** — dollar rate, deposit/withdraw limits, and withdraw fee only.
 
-## Login (change in production)
+## Login
 
-- owner / owner123
-- cashier / cashier123
+- **Owner**: username `owner`. Password = `OWNER_PASSWORD`. If you don't set it, a random one is
+  generated on first start and saved in `/app/data/owner_password.txt` (also printed in the logs).
+- **Cashiers**: each bot gets its own cashier. The password is shown **once** after creating the bot;
+  only a hash is stored (`/app/data/cashiers.json`).
+- Optional shared cashier `cashier`: only exists if you set `CASHIER_PASSWORD`.
+- 5 wrong logins from one IP → locked for 15 minutes.
+- `SECRET_KEY` signs the login cookie. If unset it is generated once into `/app/data/secret_key.txt`.
+- Cookies are HTTPS-only. For local testing over plain http set `COOKIE_SECURE=0`.
 
-Override with `OWNER_PASSWORD` and `CASHIER_PASSWORD`.
+Settings (limits, fee, rate, ShamCash secrets) are saved in `/app/data/settings.json` and survive restarts.
 
 ## Coolify
 
 - Domain: `wolf.ahmad-zaven.io`
 - Port: `8000`
-- Env: `SECRET_KEY`, optional `OWNER_PASSWORD`, `CASHIER_PASSWORD`
+- Env: `SECRET_KEY`, `OWNER_PASSWORD` (recommended), optional `CASHIER_PASSWORD`, `SYRIAN_RATE_API_KEY`
+- Mount a persistent volume at `/app/data` — everything lives there.

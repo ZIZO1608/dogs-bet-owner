@@ -3,63 +3,90 @@
 {% block body %}
 <div class="top">
   <div>
-    <p class="kicker">Deposits</p>
-    <h1>{% if is_owner %}كل عمليات الشحن{% else %}شحن الكاشير{% endif %}</h1>
+    <p class="kicker">الشحن</p>
+    <h1>{% if is_owner %}طلبات الشحن{% else %}شحناتي{% endif %}</h1>
+    <p class="sub">{{ 'طلبات البوتات والشحن اليدوي من الكاشير.' if is_owner else 'سجّل الشحن اليدوي، والمالك يقبله.' }}</p>
   </div>
 </div>
-{% if request.query_params.get('saved') %}<p class="ok">تم تسجيل الشحن.</p>{% endif %}
-{% if request.query_params.get('dup') %}<p class="err">رقم العملية مستخدم من قبل.</p>{% endif %}
-<form method="post">
-  <div class="card">
-    <h3>إضافة شحن</h3>
-    <div class="grid">
-      <div>
-        <label>اسم اللاعب</label>
-        <input name="player" required placeholder="username">
-      </div>
-      <div>
-        <label>المبلغ</label>
-        <input name="amount" type="number" step="0.01" required>
-      </div>
-      <div>
-        <label>العملة</label>
-        <input name="currency" value="USD">
+
+{% if request.query_params.get('saved') %}<div class="notice ok"><svg class="icon"><use href="#i-check"/></svg>تم تسجيل الشحن.</div>{% endif %}
+{% if request.query_params.get('dup') %}<div class="notice err"><svg class="icon"><use href="#i-alert"/></svg>رقم العملية مستخدم من قبل.</div>{% endif %}
+{% if request.query_params.get('bad') %}<div class="notice err"><svg class="icon"><use href="#i-alert"/></svg>أدخل رقم عملية ومبلغاً أكبر من صفر.</div>{% endif %}
+
+{% if is_owner %}
+<div class="toolbar">
+  <nav class="tabs" aria-label="فلترة">
+    {% for key, label in [('open', 'بانتظار القرار'), ('approved', 'مقبول'), ('rejected', 'مرفوض'), ('all', 'الكل')] %}
+    <a href="/deposits?status={{ key }}" class="{{ 'on' if status == key }}">{{ label }}</a>
+    {% endfor %}
+  </nav>
+</div>
+<section class="card flush">
+  <div class="card-head"><div><h2>من البوتات</h2><p>«متحقق» = ShamCash أكّد العملية والمبلغ. «غير متحقق» = راجعها بنفسك قبل القبول.</p></div></div>
+  <div class="table-wrap">
+    <table class="cards">
+      <thead><tr><th>اللاعب</th><th>البوت</th><th class="n">طلب</th><th class="n">سيُضاف</th><th>رقم العملية</th><th>التحقق</th><th></th></tr></thead>
+      <tbody>
+      {% set here = '/deposits?status=' ~ status %}
+      {% for item in bot_rows %}
+        {% with d = item.row, bot = item.bot, show_bot = true %}{% include "_bot_deposit_row.html" %}{% endwith %}
+      {% else %}
+      <tr><td colspan="7" data-label=""><div class="empty"><svg class="icon"><use href="#i-check"/></svg><div>لا توجد طلبات هنا.</div></div></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}
+
+<section class="card {{ 'row-gap' if is_owner }}">
+  <div class="card-head"><div><h2>تسجيل شحن يدوي</h2><p>لشحن تم خارج البوت. رقم العملية لا يمكن استخدامه مرتين.</p></div></div>
+  <form method="post" action="/deposits">
+    <div class="form-grid">
+      <div class="field"><label for="f-player">اسم اللاعب</label><input id="f-player" name="player" required placeholder="username"></div>
+      <div class="field"><label for="f-amount">المبلغ</label><input id="f-amount" name="amount" type="number" step="0.01" min="0.01" required inputmode="decimal"></div>
+      <div class="field">
+        <label for="f-cur">العملة</label>
+        <select id="f-cur" name="currency"><option value="USD">USD</option><option value="SYP">SYP — ليرة سورية</option></select>
       </div>
     </div>
-    <label>رقم العملية / Transaction ID</label>
-    <input name="tx_id" required>
-    <label>طريقة الدفع</label>
-    <input name="method" value="ShamCash">
-    <label>ملاحظة</label>
-    <input name="note">
+    <div class="form-grid">
+      <div class="field"><label for="f-tx">رقم العملية / Transaction ID</label><input id="f-tx" name="tx_id" required class="mono"></div>
+      <div class="field"><label for="f-method">طريقة الدفع</label><input id="f-method" name="method" value="ShamCash"></div>
+      <div class="field"><label for="f-note">ملاحظة</label><input id="f-note" name="note"></div>
+    </div>
+    <div class="form-foot row-gap"><button type="submit"><svg class="icon"><use href="#i-plus"/></svg>تسجيل الشحن</button></div>
+  </form>
+</section>
+
+<section class="card flush row-gap">
+  <div class="card-head"><div><h2>{{ 'الشحن اليدوي' if is_owner else 'سجل شحناتي' }}</h2></div></div>
+  <div class="table-wrap">
+    <table class="cards">
+      <thead><tr><th>اللاعب</th>{% if is_owner %}<th>الكاشير</th>{% endif %}<th class="n">المبلغ</th><th>رقم العملية</th><th>الوقت</th><th>الحالة</th><th></th></tr></thead>
+      <tbody>
+      {% for d in deposits %}
+      <tr>
+        <td class="primary" data-label="اللاعب">{{ d.player }}{% if d.note %}<span class="meta">{{ d.note }}</span>{% endif %}</td>
+        {% if is_owner %}<td data-label="الكاشير">{{ d.cashier }}</td>{% endif %}
+        <td class="n" data-label="المبلغ"><b>{{ d.amount }} {{ d.currency }}</b></td>
+        <td class="mono" data-label="رقم العملية">{{ d.tx_id }}</td>
+        <td data-label="الوقت">{{ d.time }}</td>
+        <td data-label="الحالة"><span class="pill {{ 'ok' if d.status == 'approved' else 'bad' if d.status == 'rejected' else 'warn' }}">{{ {'approved': 'مقبول', 'rejected': 'مرفوض'}.get(d.status, 'معلّق') }}</span></td>
+        <td class="acts" data-label="">
+          {% if is_owner and d.status == 'pending' %}
+          <div class="actions">
+            <form method="post" action="/deposits/{{ d.id }}/approve"><button type="submit" class="ok sm">قبول</button></form>
+            <form method="post" action="/deposits/{{ d.id }}/reject"><button type="submit" class="danger sm">رفض</button></form>
+          </div>
+          {% endif %}
+        </td>
+      </tr>
+      {% else %}
+      <tr><td colspan="7" data-label=""><div class="empty">لا توجد عمليات شحن يدوية.</div></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
   </div>
-  <button type="submit">تسجيل الشحن</button>
-</form>
-<div class="card" style="margin-top:14px">
-  <table>
-    <tr><th>الوقت</th><th>الكاشير</th><th>اللاعب</th><th>المبلغ</th><th>العملية</th><th>الحالة</th><th></th></tr>
-    {% for d in deposits %}
-    <tr>
-      <td>{{ d.time }}</td>
-      <td>{{ d.cashier }}</td>
-      <td>{{ d.player }}</td>
-      <td>{{ d.amount }} {{ d.currency }}</td>
-      <td>{{ d.tx_id }}</td>
-      <td>{{ d.status }}</td>
-      <td>
-        {% if is_owner and d.status == 'pending' %}
-        <form method="post" action="/deposits/{{ d.id }}/approve" style="display:inline">
-          <button type="submit">قبول</button>
-        </form>
-        <form method="post" action="/deposits/{{ d.id }}/reject" style="display:inline">
-          <button class="ghost" type="submit">رفض</button>
-        </form>
-        {% endif %}
-      </td>
-    </tr>
-    {% else %}
-    <tr><td colspan="7">لا توجد عمليات شحن.</td></tr>
-    {% endfor %}
-  </table>
-</div>
+</section>
 {% endblock %}

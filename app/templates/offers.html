@@ -3,59 +3,57 @@
 {% block body %}
 <div class="top">
   <div>
-    <p class="kicker">Offers</p>
+    <p class="kicker">العروض</p>
     <h1>العروض والكوبونات</h1>
+    <p class="sub">اللاعب يكتب الكود في البوت من زر «كوبون». المبلغ الثابت يُضاف لرصيده فوراً، والنسبة تُضاف كبونص على شحنته القادمة. كل لاعب يستخدم الكود مرة واحدة.</p>
   </div>
 </div>
-{% if request.query_params.get('saved') %}<p class="ok">تم الحفظ.</p>{% endif %}
-<form method="post">
-  <div class="card">
-    <h3>عرض أو كوبون جديد</h3>
-    <label>العنوان</label>
-    <input name="title" required placeholder="بونص أول شحن">
-    <label>الكود</label>
-    <input name="code" required placeholder="WELCOME10">
-    <div class="grid">
-      <div>
-        <label>النوع</label>
-        <input name="kind" value="percent" placeholder="percent أو fixed">
-      </div>
-      <div>
-        <label>القيمة</label>
-        <input name="value" type="number" step="0.01" required placeholder="10">
-      </div>
-      <div>
-        <label>عدد الاستخدام</label>
-        <input name="max_uses" type="number" value="100">
-      </div>
+{% if request.query_params.get('saved') %}<div class="notice ok"><svg class="icon"><use href="#i-check"/></svg>تم الحفظ.</div>{% endif %}
+
+<section class="card">
+  <div class="card-head"><div><h2>عرض أو كوبون جديد</h2></div></div>
+  <form method="post">
+    <div class="form-grid two">
+      <div class="field"><label for="o-title">العنوان</label><input id="o-title" name="title" required placeholder="بونص أول شحن"></div>
+      <div class="field"><label for="o-code">الكود</label><input id="o-code" name="code" required placeholder="WELCOME10" class="mono" style="text-transform:uppercase"></div>
     </div>
-    <label>ملاحظة</label>
-    <input name="note" placeholder="يظهر للاعب عند الشحن">
+    <div class="form-grid">
+      <div class="field">
+        <label for="o-kind">النوع</label>
+        <select id="o-kind" name="kind"><option value="percent">نسبة %</option><option value="fixed">مبلغ ثابت $</option></select>
+      </div>
+      <div class="field"><label for="o-val">القيمة</label><input id="o-val" name="value" type="number" step="0.01" required placeholder="10"></div>
+      <div class="field"><label for="o-max">عدد مرات الاستخدام</label><input id="o-max" name="max_uses" type="number" value="100" min="1"></div>
+    </div>
+    <label for="o-note">ملاحظة</label><input id="o-note" name="note" placeholder="يظهر للاعب عند الشحن">
+    <div class="form-foot row-gap"><button type="submit"><svg class="icon"><use href="#i-plus"/></svg>إضافة</button></div>
+  </form>
+</section>
+
+<section class="card flush row-gap">
+  <div class="table-wrap">
+    <table class="cards">
+      <thead><tr><th>الكود</th><th>العنوان</th><th class="n">القيمة</th><th class="n">الاستخدام</th><th>الحالة</th><th></th></tr></thead>
+      <tbody>
+      {% for o in offers %}
+      <tr>
+        <td class="primary mono" data-label="الكود">{{ o.code }}</td>
+        <td data-label="العنوان">{{ o.title }}{% if o.note %}<span class="meta">{{ o.note }}</span>{% endif %}</td>
+        <td class="n" data-label="القيمة">{% if o.kind == 'percent' %}{{ o.value }}%{% else %}{{ o.value }}${% endif %}</td>
+        <td class="n" data-label="الاستخدام">{{ o.used }} / {{ o.max_uses }}</td>
+        <td data-label="الحالة">{% if o.active %}<span class="pill ok">فعّال</span>{% else %}<span class="pill">موقوف</span>{% endif %}</td>
+        <td class="acts" data-label="">
+          <div class="actions">
+            <form method="post" action="/offers/{{ o.id }}/toggle"><button class="ghost sm" type="submit">{% if o.active %}إيقاف{% else %}تفعيل{% endif %}</button></form>
+            <form method="post" action="/offers/{{ o.id }}/delete"><button class="danger sm" type="submit" data-confirm="حذف الكوبون {{ o.code }}؟">حذف</button></form>
+          </div>
+        </td>
+      </tr>
+      {% else %}
+      <tr><td colspan="6" data-label=""><div class="empty"><svg class="icon"><use href="#i-gift"/></svg><div>لا توجد عروض بعد.</div></div></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
   </div>
-  <button type="submit">إضافة</button>
-</form>
-<div class="card" style="margin-top:14px">
-  <table>
-    <tr><th>الكود</th><th>العنوان</th><th>القيمة</th><th>الاستخدام</th><th>الحالة</th><th></th></tr>
-    {% for o in offers %}
-    <tr>
-      <td>{{ o.code }}</td>
-      <td>{{ o.title }}</td>
-      <td>{% if o.kind == 'percent' %}{{ o.value }}%{% else %}{{ o.value }}{% endif %}</td>
-      <td>{{ o.used }} / {{ o.max_uses }}</td>
-      <td>{{ 'فعال' if o.active else 'موقوف' }}</td>
-      <td>
-        <form method="post" action="/offers/{{ o.id }}/toggle" style="display:inline">
-          <button class="ghost" type="submit">{% if o.active %}إيقاف{% else %}تفعيل{% endif %}</button>
-        </form>
-        <form method="post" action="/offers/{{ o.id }}/delete" style="display:inline">
-          <button class="ghost" type="submit">حذف</button>
-        </form>
-      </td>
-    </tr>
-    {% else %}
-    <tr><td colspan="6">لا توجد عروض بعد.</td></tr>
-    {% endfor %}
-  </table>
-</div>
+</section>
 {% endblock %}

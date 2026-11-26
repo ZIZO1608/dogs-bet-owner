@@ -1,26 +1,76 @@
 {% extends "base.html" %}
-{% block title %}المستخدمين{% endblock %}
+{% block title %}اللاعبين{% endblock %}
 {% block body %}
+{% set here = '/users?q=' ~ (q|urlencode) ~ '&bot=' ~ bot_filter %}
 <div class="top">
   <div>
-    <p class="kicker">Users</p>
-    <h1>المستخدمين</h1>
+    <p class="kicker">اللاعبين</p>
+    <h1>اللاعبين</h1>
+    <p class="sub">{{ total }} لاعب{% if q or bot_filter %} مطابق للبحث{% endif %}. الأعلى رصيداً أولاً.</p>
   </div>
 </div>
-<div class="card">
-  <table>
-    <tr><th>البوت</th><th>المستخدم</th><th>الرصيد</th><th>الحسابات</th><th>الحالة</th></tr>
-    {% for u in users %}
-    <tr>
-      <td>{{ u.bot }}</td>
-      <td>{{ u.username }}</td>
-      <td>{{ u.balance }}</td>
-      <td>{{ u.accounts }}</td>
-      <td>{{ u.status }}</td>
-    </tr>
-    {% else %}
-    <tr><td colspan="5">لا يوجد مستخدمين بعد. يظهرون هنا بعد /start في البوت.</td></tr>
-    {% endfor %}
-  </table>
-</div>
+
+{% if request.query_params.get('ok') %}<div class="notice ok"><svg class="icon"><use href="#i-check"/></svg>تم تعديل الرصيد وإبلاغ اللاعب.</div>{% endif %}
+{% if request.query_params.get('err') == 'neg' %}<div class="notice err"><svg class="icon"><use href="#i-alert"/></svg>لا يمكن أن يصبح الرصيد سالباً.</div>{% endif %}
+
+<form class="toolbar" method="get" action="/users" role="search">
+  <div class="search">
+    <svg class="icon"><use href="#i-search"/></svg>
+    <input type="search" name="q" value="{{ q }}" placeholder="ابحث بالاسم أو المعرّف أو Telegram ID" aria-label="بحث">
+  </div>
+  {% if bots|length > 1 %}
+  <select name="bot" aria-label="البوت" onchange="this.form.submit()">
+    <option value="">كل البوتات</option>
+    {% for b in bots %}<option value="{{ b.id }}" {{ 'selected' if b.id == bot_filter }}>{{ b.name }}</option>{% endfor %}
+  </select>
+  {% endif %}
+  <button type="submit" class="ghost">بحث</button>
+</form>
+
+<section class="card flush">
+  <div class="table-wrap">
+    <table class="cards">
+      <thead><tr><th>اللاعب</th><th>البوت</th><th class="n">الرصيد</th><th class="n">مجموع الشحن</th><th class="n">الحسابات</th><th>الحالة</th><th></th></tr></thead>
+      <tbody>
+      {% for item in players %}
+      {% set p = item.p %}
+      <tr>
+        <td class="primary" data-label="اللاعب">
+          {{ p.name or p.username }}
+          <span class="meta">@{{ p.username }} · <span class="mono">{{ item.key }}</span></span>
+        </td>
+        <td data-label="البوت">{{ item.bot.name }}</td>
+        <td class="n" data-label="الرصيد"><b>{{ "{:,.2f}".format((p.balance or 0)|float) }}$</b></td>
+        <td class="n" data-label="مجموع الشحن">{{ "{:,.2f}".format(item.deposited) }}$ <span class="meta">{{ item.deposits }} عملية</span></td>
+        <td class="n" data-label="الحسابات">{{ (p.accounts or [])|length }}</td>
+        <td data-label="الحالة">{% if p.banned %}<span class="pill bad">موقوف</span>{% else %}<span class="pill ok">نشط</span>{% endif %}</td>
+        <td class="acts" data-label="">
+          <div class="actions">
+            <details class="inline">
+              <summary class="btn ghost sm">± تعديل الرصيد</summary>
+              <form class="pop" method="post" action="/players/{{ item.bot.id }}/{{ item.key }}/adjust">
+                <input type="hidden" name="next" value="{{ here }}">
+                <input name="amount" type="number" step="0.01" required placeholder="+5 أو -2.5" aria-label="المبلغ">
+                <input class="reason" name="reason" placeholder="السبب" aria-label="السبب">
+                <button type="submit" class="sm">حفظ</button>
+              </form>
+            </details>
+            <form method="post" action="/players/{{ item.bot.id }}/{{ item.key }}/ban">
+              <input type="hidden" name="next" value="{{ here }}">
+              {% if p.banned %}
+              <button type="submit" class="ghost sm">إلغاء الإيقاف</button>
+              {% else %}
+              <button type="submit" class="danger sm" data-confirm="إيقاف {{ p.username }}؟ لن يستطيع استخدام البوت.">إيقاف</button>
+              {% endif %}
+            </form>
+          </div>
+        </td>
+      </tr>
+      {% else %}
+      <tr><td colspan="7" data-label=""><div class="empty"><svg class="icon"><use href="#i-users"/></svg><div>{{ 'لا يوجد لاعب مطابق.' if q else 'لا يوجد لاعبين بعد. يظهرون هنا بعد /start في البوت.' }}</div></div></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
 {% endblock %}

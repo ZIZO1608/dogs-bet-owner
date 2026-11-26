@@ -1,0 +1,34 @@
+{# One bot deposit request row. Needs: d (row), bot (bot dict), here (return url), show_bot (bool). #}
+<tr>
+  <td class="primary" data-label="اللاعب">{{ d.player }}<span class="meta">{{ d.time }}</span></td>
+  {% if show_bot %}<td data-label="البوت">{{ bot.name }}</td>{% endif %}
+  <td class="n" data-label="طلب">{{ d.amount }}$</td>
+  <td class="n" data-label="سيُضاف"><b>{{ "{:,.2f}".format((d.credited if d.status == 'approved' else (d.credit_usd if d.credit_usd is defined else d.amount))|float) }}$</b></td>
+  <td class="mono" data-label="رقم العملية">{{ d.tx_id }}</td>
+  <td data-label="التحقق">
+    {% if d.status == 'verified' %}<span class="pill ok">متحقق</span>
+    {% elif d.status == 'mismatch' %}<span class="pill warn">المبلغ أقل</span>
+    {% elif d.status == 'pending' %}<span class="pill bad">غير متحقق</span>
+    {% elif d.status == 'approved' %}<span class="pill info">مقبول</span>
+    {% elif d.status == 'rejected' %}<span class="pill">مرفوض</span>
+    {% else %}<span class="pill">{{ d.status }}</span>{% endif %}
+    {% if d.check and d.check.amount %}<span class="meta">ShamCash: {{ d.check.amount }} {{ d.check.currency }}</span>{% endif %}
+    {% if d.reason %}<span class="meta">{{ d.reason }}</span>{% endif %}
+    {% if d.bonus %}<span class="meta">+ بونص كوبون {{ d.bonus }}$</span>{% endif %}
+  </td>
+  <td class="acts" data-label="">
+    {% if d.status in ('pending', 'verified', 'mismatch') %}
+    <div class="actions">
+      <form method="post" action="/bots/{{ bot.id }}/deposits/{{ d.id }}/approve">
+        <input type="hidden" name="next" value="{{ here }}">
+        <button type="submit" class="ok sm"
+          {% if d.status == 'pending' %}data-confirm="لم يتم التحقق من هذه العملية. هل راجعتها في ShamCash بنفسك؟"{% endif %}>قبول {{ "{:,.2f}".format((d.credit_usd if d.credit_usd is defined else d.amount)|float) }}$</button>
+      </form>
+      <form method="post" action="/bots/{{ bot.id }}/deposits/{{ d.id }}/reject">
+        <input type="hidden" name="next" value="{{ here }}">
+        <button type="submit" class="danger sm">رفض</button>
+      </form>
+    </div>
+    {% endif %}
+  </td>
+</tr>

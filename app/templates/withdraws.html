@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block title %}السحب{% endblock %}
+{% block body %}
+{% set here = '/withdraws?status=' ~ status %}
+<div class="top">
+  <div>
+    <p class="kicker">السحب</p>
+    <h1>طلبات السحب</h1>
+    <p class="sub">المبلغ يُخصم من رصيد اللاعب لحظة الطلب. «رفض وإرجاع» يعيده لرصيده.</p>
+  </div>
+  {% if counts.withdraws %}
+  <div class="top-actions"><span class="rate-chip">معلّق للدفع <b>{{ "{:,.2f}".format(pending_sum) }}$</b></span></div>
+  {% endif %}
+</div>
+
+<div class="toolbar">
+  <nav class="tabs" aria-label="فلترة">
+    {% for key, label in [('pending', 'معلّق'), ('paid', 'مدفوع'), ('rejected', 'مرفوض'), ('all', 'الكل')] %}
+    <a href="/withdraws?status={{ key }}" class="{{ 'on' if status == key }}">{{ label }}{% if key == 'pending' and counts.withdraws %} ({{ counts.withdraws }}){% endif %}</a>
+    {% endfor %}
+  </nav>
+</div>
+
+<section class="card flush">
+  <div class="table-wrap">
+    <table class="cards">
+      <thead><tr><th>اللاعب</th><th>البوت</th><th class="n">المبلغ</th><th class="n">الرسوم</th><th class="n">ادفع له</th><th>إلى حساب</th><th>الوقت</th><th>الحالة</th><th></th></tr></thead>
+      <tbody>
+      {% for item in rows %}
+      {% set w = item.row %}
+      <tr>
+        <td class="primary" data-label="اللاعب">{{ w.player }}</td>
+        <td data-label="البوت">{{ item.bot.name }}</td>
+        <td class="n" data-label="المبلغ">{{ "{:,.2f}".format((w.amount or 0)|float) }}$</td>
+        <td class="n" data-label="الرسوم">{{ "{:,.2f}".format((w.fee or 0)|float) }}$</td>
+        <td class="n" data-label="ادفع له"><b>{{ "{:,.2f}".format((w.net or 0)|float) }}$</b></td>
+        <td class="mono" data-label="إلى حساب">{{ w.destination }}</td>
+        <td data-label="الوقت">{{ w.time }}</td>
+        <td data-label="الحالة">
+          <span class="pill {{ 'ok' if w.status == 'paid' else 'bad' if w.status == 'rejected' else 'warn' }}">{{ {'paid': 'مدفوع', 'rejected': 'مرفوض + مُعاد'}.get(w.status, 'معلّق') }}</span>
+        </td>
+        <td class="acts" data-label="">
+          {% if w.status == 'pending' %}
+          <div class="actions">
+            <form method="post" action="/bots/{{ item.bot.id }}/withdraws/{{ w.id }}/paid">
+              <input type="hidden" name="next" value="{{ here }}">
+              <button type="submit" class="ok sm" data-confirm="تأكيد: دفعت {{ "{:,.2f}".format((w.net or 0)|float) }}$ إلى {{ w.destination }}؟">تم الدفع</button>
+            </form>
+            <form method="post" action="/bots/{{ item.bot.id }}/withdraws/{{ w.id }}/reject">
+              <input type="hidden" name="next" value="{{ here }}">
+              <button type="submit" class="danger sm" data-confirm="رفض السحب وإرجاع {{ "{:,.2f}".format((w.amount or 0)|float) }}$ لرصيد اللاعب؟">رفض وإرجاع</button>
+            </form>
+          </div>
+          {% elif w.decided_at %}<span class="meta">{{ w.decided_at }}</span>{% endif %}
+        </td>
+      </tr>
+      {% else %}
+      <tr><td colspan="9" data-label=""><div class="empty"><svg class="icon"><use href="#i-check"/></svg><div>{{ 'لا توجد طلبات سحب معلّقة.' if status == 'pending' else 'لا توجد طلبات هنا.' }}</div></div></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}

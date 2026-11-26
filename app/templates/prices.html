@@ -3,52 +3,38 @@
 {% block body %}
 <div class="top">
   <div>
-    <p class="kicker">Pricing</p>
+    <p class="kicker">الأسعار</p>
     <h1>سعر الصرف والحدود</h1>
+    <p class="sub">التغييرات هنا تُطبّق على كل البوتات.</p>
   </div>
 </div>
-{% if request.query_params.get('saved') %}<p class="ok">تم حفظ الأسعار.</p>{% endif %}
-{% if rate_error %}<p class="err">{{ rate_error }}</p>{% endif %}
-<form method="post" action="/prices/refresh" style="margin-bottom:14px">
-  <div class="card">
-    <h3>سعر السوق السوري</h3>
-    <p>نفس الـ API في كل مكان. يتحدث تلقائياً كل 5 دقائق ولا يمكن تعديله يدوياً.</p>
-    <p>المستخدم الآن: <b>{{ settings.syp_rate }}</b> ل.س لكل 1 USD</p>
-    <p>بيع: <b>{{ settings.rate_sell or settings.syp_rate }}</b> · شراء: <b>{{ settings.rate_buy or '—' }}</b></p>
+{% if request.query_params.get('saved') %}<div class="notice ok"><svg class="icon"><use href="#i-check"/></svg>تم الحفظ.</div>{% endif %}
+{% if rate_error %}<div class="notice err"><svg class="icon"><use href="#i-alert"/></svg>{{ rate_error }}</div>{% endif %}
+
+<div class="grid-2">
+  <section class="card">
+    <div class="card-head"><div><h2>سعر السوق السوري</h2><p>يتحدث تلقائياً كل 5 دقائق من الـ API.</p></div></div>
+    <div class="kpi-value">{{ "{:,.0f}".format(settings.syp_rate|float) }}<small>ل.س لكل 1 USD</small></div>
+    <p>بيع <b>{{ settings.rate_sell or settings.syp_rate }}</b> · شراء <b>{{ settings.rate_buy or '—' }}</b> · المستخدم: <b>{{ 'الشراء' if settings.rate_side == 'buy' else 'البيع' }}</b></p>
     <p>آخر تحديث: {{ settings.rate_updated or 'لم يتم بعد' }}</p>
-    <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:12px">
-      <button type="submit" name="side" value="sell">استخدم سعر البيع لكل البوتات</button>
-      <button class="ghost" type="submit" name="side" value="buy">استخدم سعر الشراء لكل البوتات</button>
-    </div>
-  </div>
-</form>
-<form method="post">
-  <div class="card">
-    <div class="grid" style="margin-top:8px">
-      <div>
-        <label>أدنى شحن</label>
-        <input name="min_deposit" type="number" value="{{ settings.min_deposit }}">
+    <form method="post" action="/prices/refresh" class="form-foot row-gap">
+      <button type="submit" name="side" value="sell">استخدم سعر البيع</button>
+      <button class="ghost" type="submit" name="side" value="buy">استخدم سعر الشراء</button>
+    </form>
+  </section>
+
+  <section class="card">
+    <div class="card-head"><div><h2>الحدود والرسوم</h2><p>بالدولار</p></div></div>
+    <form method="post" action="/prices">
+      <div class="form-grid two">
+        <div class="field"><label for="p-mind">أدنى شحن</label><input id="p-mind" name="min_deposit" type="number" step="0.01" value="{{ settings.min_deposit }}"></div>
+        <div class="field"><label for="p-maxd">أعلى شحن</label><input id="p-maxd" name="max_deposit" type="number" step="0.01" value="{{ settings.max_deposit }}"></div>
+        <div class="field"><label for="p-minw">أدنى سحب</label><input id="p-minw" name="min_withdraw" type="number" step="0.01" value="{{ settings.min_withdraw }}"></div>
+        <div class="field"><label for="p-maxw">أعلى سحب</label><input id="p-maxw" name="max_withdraw" type="number" step="0.01" value="{{ settings.max_withdraw }}"></div>
       </div>
-      <div>
-        <label>أعلى شحن</label>
-        <input name="max_deposit" type="number" value="{{ settings.max_deposit }}">
-      </div>
-      <div>
-        <label>رسوم السحب %</label>
-        <input name="withdraw_fee" type="number" value="{{ settings.withdraw_fee }}">
-      </div>
-    </div>
-    <div class="grid">
-      <div>
-        <label>أدنى سحب</label>
-        <input name="min_withdraw" type="number" value="{{ settings.min_withdraw }}">
-      </div>
-      <div>
-        <label>أعلى سحب</label>
-        <input name="max_withdraw" type="number" value="{{ settings.max_withdraw }}">
-      </div>
-    </div>
-  </div>
-  <button type="submit">حفظ الأسعار</button>
-</form>
+      <label for="p-fee">رسوم السحب %</label><input id="p-fee" name="withdraw_fee" type="number" step="0.01" value="{{ settings.withdraw_fee }}">
+      <div class="form-foot row-gap"><button type="submit">حفظ لكل البوتات</button></div>
+    </form>
+  </section>
+</div>
 {% endblock %}

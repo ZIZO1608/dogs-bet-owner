@@ -2,38 +2,100 @@
 <html lang="ar" dir="rtl">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block title %}Dogs Bet{% endblock %}</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b0d12" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f4f5f8" media="(prefers-color-scheme: light)">
+  <title>{% block title %}Dogs Bet{% endblock %} · Dogs Bet</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/panel.css">
+  <link rel="stylesheet" href="/static/panel.css?v=2">
 </head>
 <body>
-  <div class="shell">
-    <aside class="side">
-      <div class="brand">
-        <div class="mark">D</div>
-        <div>
-          <b>Dogs Bet</b>
-          <span>Owner control</span>
-        </div>
+{% include "_icons.html" %}
+{% set c = counts or {} %}
+
+{# ── Desktop sidebar ── #}
+<div class="shell">
+  <aside class="side">
+    <a class="brand" href="/">
+      <div class="mark"><svg class="icon"><use href="#i-paw"/></svg></div>
+      <div><b>Dogs Bet</b><span>لوحة التحكم</span></div>
+    </a>
+    <nav class="nav" aria-label="القائمة">
+      <a href="/" class="{{ 'active' if active == 'home' }}"><svg class="icon"><use href="#i-home"/></svg>الرئيسية</a>
+      <a href="/deposits" class="{{ 'active' if active == 'deposits' }}"><svg class="icon"><use href="#i-in"/></svg>الشحن{% if c.deposits %}<span class="badge">{{ c.deposits }}</span>{% endif %}</a>
+      {% if is_owner %}
+      <a href="/withdraws" class="{{ 'active' if active == 'withdraws' }}"><svg class="icon"><use href="#i-out"/></svg>السحب{% if c.withdraws %}<span class="badge">{{ c.withdraws }}</span>{% endif %}</a>
+      <a href="/users" class="{{ 'active' if active == 'users' }}"><svg class="icon"><use href="#i-users"/></svg>اللاعبين</a>
+      {% endif %}
+      <div class="nav-label">الإعدادات</div>
+      <a href="/prices" class="{{ 'active' if active == 'prices' }}"><svg class="icon"><use href="#i-rate"/></svg>الأسعار والحدود</a>
+      {% if is_owner %}
+      <a href="/offers" class="{{ 'active' if active == 'offers' }}"><svg class="icon"><use href="#i-gift"/></svg>العروض والكوبونات</a>
+      <a href="/bots" class="{{ 'active' if active == 'bots' }}"><svg class="icon"><use href="#i-bot"/></svg>البوتات</a>
+      <a href="/settings" class="{{ 'active' if active == 'settings' }}"><svg class="icon"><use href="#i-key"/></svg>ShamCash</a>
+      {% endif %}
+    </nav>
+    <div class="side-foot">
+      <div class="who">
+        <div class="avatar">{{ (user or '?')[:1] }}</div>
+        <div><b>{{ user }}</b><span>{{ 'المالك' if is_owner else 'كاشير' }}</span></div>
       </div>
-      <nav class="nav">
-        <a href="/" class="{{ 'active' if active == 'home' else '' }}">الرئيسية</a>
-        <a href="/prices" class="{{ 'active' if active == 'prices' else '' }}">الأسعار</a>
-        <a href="/offers" class="{{ 'active' if active == 'offers' else '' }}">العروض والكوبونات</a>
-        <a href="/deposits" class="{{ 'active' if active == 'deposits' else '' }}">الشحن</a>
-        {% if is_owner %}
-        <a href="/bots" class="{{ 'active' if active == 'bots' else '' }}">البوتات</a>
-        <a href="/users" class="{{ 'active' if active == 'users' else '' }}">المستخدمين</a>
-        <a href="/settings" class="{{ 'active' if active == 'settings' else '' }}">ShamCash</a>
-        {% endif %}
-      </nav>
-      <a class="logout" href="/logout">تسجيل الخروج</a>
-    </aside>
-    <section class="main">
+      <a class="logout" href="/logout"><svg class="icon"><use href="#i-logout"/></svg>تسجيل الخروج</a>
+    </div>
+  </aside>
+
+  <div>
+    {# ── Phone top bar ── #}
+    <header class="mtop">
+      <a class="brand" href="/">
+        <div class="mark"><svg class="icon"><use href="#i-paw"/></svg></div>
+        <b>Dogs Bet</b>
+      </a>
+      {% if rate %}<span class="rate-chip">$1 = <b>{{ "{:,.0f}".format(rate|float) }}</b> ل.س</span>{% endif %}
+    </header>
+
+    <main class="main">
       {% block body %}{% endblock %}
-    </section>
+    </main>
   </div>
+</div>
+
+{# ── Phone bottom tabs ── #}
+{% set more_active = active in ('prices', 'offers', 'bots', 'settings') %}
+<nav class="tabbar" aria-label="القائمة">
+  <a href="/" class="{{ 'active' if active == 'home' }}"><svg class="icon"><use href="#i-home"/></svg>الرئيسية</a>
+  <a href="/deposits" class="{{ 'active' if active == 'deposits' }}"><svg class="icon"><use href="#i-in"/></svg>الشحن{% if c.deposits %}<span class="badge">{{ c.deposits }}</span>{% endif %}</a>
+  {% if is_owner %}
+  <a href="/withdraws" class="{{ 'active' if active == 'withdraws' }}"><svg class="icon"><use href="#i-out"/></svg>السحب{% if c.withdraws %}<span class="badge">{{ c.withdraws }}</span>{% endif %}</a>
+  <a href="/users" class="{{ 'active' if active == 'users' }}"><svg class="icon"><use href="#i-users"/></svg>اللاعبين</a>
+  {% else %}
+  <a href="/prices" class="{{ 'active' if active == 'prices' }}"><svg class="icon"><use href="#i-rate"/></svg>الأسعار</a>
+  {% endif %}
+  <details class="{{ 'active' if more_active }}">
+    <summary><svg class="icon"><use href="#i-more"/></svg>المزيد</summary>
+    <div class="more-menu">
+      {% if is_owner %}
+      <a href="/prices" class="{{ 'active' if active == 'prices' }}"><svg class="icon"><use href="#i-rate"/></svg>الأسعار والحدود</a>
+      <a href="/offers" class="{{ 'active' if active == 'offers' }}"><svg class="icon"><use href="#i-gift"/></svg>العروض والكوبونات</a>
+      <a href="/bots" class="{{ 'active' if active == 'bots' }}"><svg class="icon"><use href="#i-bot"/></svg>البوتات</a>
+      <a href="/settings" class="{{ 'active' if active == 'settings' }}"><svg class="icon"><use href="#i-key"/></svg>ShamCash</a>
+      {% endif %}
+      <a href="/logout" class="out"><svg class="icon"><use href="#i-logout"/></svg>تسجيل الخروج</a>
+    </div>
+  </details>
+</nav>
+<script>
+  // Confirm before risky buttons. Text comes from data-confirm (HTML-escaped by Jinja), never from inline JS.
+  document.addEventListener("submit", function (e) {
+    var b = e.submitter;
+    if (b && b.dataset.confirm && !window.confirm(b.dataset.confirm)) e.preventDefault();
+  });
+  // Close the phone "More" menu when tapping elsewhere.
+  document.addEventListener("click", function (e) {
+    document.querySelectorAll(".tabbar details[open]").forEach(function (d) { if (!d.contains(e.target)) d.removeAttribute("open"); });
+  });
+</script>
 </body>
 </html>

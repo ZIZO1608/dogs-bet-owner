@@ -1,21 +1,29 @@
 from datetime import datetime
 import asyncio
+import hashlib
+import hmac
 import json
+import logging
 import os
 import secrets
+import time
 import urllib.error
 import urllib.request
+from urllib.parse import urlparse
 
 from pathlib import Path
 
 from fastapi import FastAPI, File, Form, Request, UploadFile
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
 
 from app.runner import (
+    DATA,
     LOGOS,
+    _money,
+    apply_deposit_bonus,
     bind,
     load_bots,
     load_deposits,
@@ -26,30 +34,114 @@ from app.runner import (
     save_offers,
     start_all,
     start_bot,
+    tx_already_used,
 )
 
+log = logging.getLogger("dogs.panel")
+
+# ── Persistent JSON files (survive restarts; live in the /app/data volume) ─────
+
+SETTINGS_FILE = DATA / "settings.json"
+CASHIERS_FILE = DATA / "cashiers.json"
+SECRET_KEY_FILE = DATA / "secret_key.txt"
+OWNER_PASSWORD_FILE = DATA / "owner_password.txt"
+
+
+def _read_json(path: Path, default):
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (FileNotFoundError, json.JSONDecodeError):
+        return default
+
+
+def _write_json(path: Path, data) -> None:
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp.replace(path)  # atomic: a crash never leaves a half-written file
+
+
+def _persistent_secret(env_name: str, path: Path, what: str) -> str:
+    """Use the env var if set. Otherwise generate a random value ONCE and keep it in the data volume."""
+    value = os.getenv(env_name, "").strip()
+    if value:
+        return value
+    if path.exists() and path.read_text(encoding="utf-8").strip():
+        return path.read_text(encoding="utf-8").strip()
+    value = secrets.token_urlsafe(24)
+    path.write_text(value, encoding="utf-8")
+    log.warning("%s was not set — generated one and saved it to %s. Set %s in Coolify.", what, path, env_name)
+    return value
+
+
+def hash_password(password: str, salt: str | None = None) -> str:
+    salt = salt or secrets.token_hex(16)
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode(), salt.encode(), 200_000).hex()
+    return f"pbkdf2${salt}${digest}"
+
+
+def check_password(password: str, stored: str) -> bool:
+    try:
+        _, salt, _digest = stored.split("$", 2)
+    except ValueError:
+        return False
+    return hmac.compare_digest(hash_password(password, salt), stored)
+
+
+SECRET_KEY = _persistent_secret("SECRET_KEY", SECRET_KEY_FILE, "SECRET_KEY")
+OWNER_PASSWORD = _persistent_secret("OWNER_PASSWORD", OWNER_PASSWORD_FILE, "OWNER_PASSWORD")
+OWNERS = {"owner": OWNER_PASSWORD}
+COOKIE_SECURE = os.getenv("COOKIE_SECURE", "1") != "0"  # set COOKIE_SECURE=0 only for local http testing
+
 app = FastAPI(title="Dogs Bet Owner Panel")
-app.add_middleware(SessionMiddleware, secret_key=os.getenv("SECRET_KEY", "dogsbet-owner-secret-change-me"))
+app.add_middleware(
+    SessionMiddleware,
+    secret_key=SECRET_KEY,
+    https_only=COOKIE_SECURE,
+    same_site="lax",
+    max_age=12 * 3600,
+)
+
+
+@app.middleware("http")
+async def same_origin_posts(request: Request, call_next):
+    """Block forms posted from other websites (CSRF). Browsers always send Origin on POST."""
+    if request.method == "POST":
+        origin = request.headers.get("origin") or request.headers.get("referer")
+        host = request.headers.get("x-forwarded-host") or request.headers.get("host")
+        if origin and urlparse(origin).netloc != host:
+            return PlainTextResponse("Forbidden", status_code=403)
+    return await call_next(request)
+
+
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 if STATIC_DIR.exists():
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
-templates = Jinja2Templates(directory="app/templates")
+templates = Jinja2Templates(directory=str(Path(__file__).resolve().parent / "templates"))
+
+
+def bot_status(status: str | None) -> tuple[str, str]:
+    """(Arabic label, pill colour) for a bot's runner status."""
+    status = status or "saved"
+    if status == "running":
+        return "يعمل", "ok"
+    if status == "starting":
+        return "يبدأ…", "warn"
+    if status == "missing token":
+        return "التوكن ناقص", "bad"
+    if status.startswith("error"):
+        return "متوقف بخطأ", "bad"
+    return "محفوظ", ""
+
+
+templates.env.globals["bot_status"] = bot_status
 
 RATE_API_URL = os.getenv(
     "SYRIAN_RATE_API_URL",
     "https://aumzkcizwfnvnncggfpq.supabase.co/functions/v1/exchange-rates",
 )
 RATE_API_KEY = os.getenv("SYRIAN_RATE_API_KEY", "")
-OWNERS = {"owner": os.getenv("OWNER_PASSWORD", "owner123")}
-CASHIERS = {
-    "cashier": {
-        "password": os.getenv("CASHIER_PASSWORD", "cashier123"),
-        "name": "Default cashier",
-    }
-}
-BOTS = load_bots()
-bind(BOTS)
-SETTINGS = {
+
+DEFAULT_SETTINGS = {
     "syp_rate": 13000,
     "min_deposit": 50,
     "max_deposit": 133000,
@@ -60,6 +152,61 @@ SETTINGS = {
     "shamcash_secret2": "",
     "shamcash_secret3": "",
 }
+SETTINGS = {**DEFAULT_SETTINGS, **_read_json(SETTINGS_FILE, {})}
+
+
+def save_settings_file() -> None:
+    _write_json(SETTINGS_FILE, SETTINGS)
+
+
+BOTS = load_bots()
+bind(BOTS)
+
+# Cashiers: {username: {"password_hash": ..., "name": ...}} — only hashes are stored.
+CASHIERS: dict[str, dict] = _read_json(CASHIERS_FILE, {})
+
+
+def _migrate_cashiers() -> None:
+    """Older versions kept cashiers only in memory and stored plain passwords inside bots.json."""
+    changed = False
+    for info in BOTS.values():
+        user, plain = info.get("cashier_user"), info.pop("cashier_pass", None)
+        if user and plain and user not in CASHIERS:
+            CASHIERS[user] = {"password_hash": hash_password(plain), "name": info.get("name", "")}
+            changed = True
+        elif plain:
+            changed = True
+    env_cashier = os.getenv("CASHIER_PASSWORD", "").strip()
+    if env_cashier:  # optional shared cashier, only if the owner set a password for it
+        CASHIERS["cashier"] = {"password_hash": hash_password(env_cashier), "name": "Default cashier"}
+        changed = True
+    if changed:
+        _write_json(CASHIERS_FILE, CASHIERS)
+        save_bots(BOTS)
+
+
+_migrate_cashiers()
+
+APPROVABLE = ("pending", "verified", "mismatch")  # bot deposit statuses the owner can still decide
+MAX_LOGO_BYTES = 2 * 1024 * 1024
+
+# ── Login throttling: 5 wrong tries per IP in 15 minutes → locked for the rest of the window ──
+
+_FAILS: dict[str, list[float]] = {}
+_FAIL_WINDOW = 15 * 60
+_FAIL_LIMIT = 5
+
+
+def _client_ip(request: Request) -> str:
+    # The LAST entry is the one added by our own proxy (Coolify/Traefik); earlier ones can be faked.
+    fwd = request.headers.get("x-forwarded-for", "")
+    return fwd.split(",")[-1].strip() if fwd else (request.client.host if request.client else "?")
+
+
+def _locked(ip: str) -> bool:
+    now = time.monotonic()
+    _FAILS[ip] = [t for t in _FAILS.get(ip, []) if now - t < _FAIL_WINDOW]
+    return len(_FAILS[ip]) >= _FAIL_LIMIT
 
 
 def get_user(request: Request):
@@ -81,6 +228,52 @@ def require_login(request: Request):
     return user
 
 
+def require_owner(request: Request):
+    user = require_login(request)
+    return user if user and role_of(user) == "owner" else None
+
+
+def _today() -> str:
+    return datetime.now().strftime("%Y-%m-%d")
+
+
+def _usd(amount, currency: str = "USD") -> float:
+    """Manual deposits can be in SYP; dashboards add everything up in USD."""
+    value = float(amount or 0)
+    if (currency or "USD").upper() == "SYP":
+        rate = float(SETTINGS.get("syp_rate") or 0)
+        return value / rate if rate else 0.0
+    return value
+
+
+def _safe_next(target: str, fallback: str) -> str:
+    """Only allow redirects back to our own pages."""
+    return target if target.startswith("/") and not target.startswith("//") else fallback
+
+
+def _all_bot_deposits():
+    for bot in BOTS.values():
+        for row in bot.get("bot_deposits") or []:
+            yield bot, row
+
+
+def _all_withdraws():
+    for bot in BOTS.values():
+        for row in bot.get("withdraws") or []:
+            if row.get("id"):  # very old rows (before the fix) had no id and can't be acted on
+                yield bot, row
+
+
+def nav_counts(user: str | None) -> dict:
+    if role_of(user) == "owner":
+        deps = sum(1 for _, r in _all_bot_deposits() if r.get("status") in APPROVABLE)
+        deps += sum(1 for r in load_deposits() if r.get("status") == "pending")
+        wds = sum(1 for _, r in _all_withdraws() if r.get("status") == "pending")
+        return {"deposits": deps, "withdraws": wds}
+    mine = sum(1 for r in load_deposits() if r.get("cashier") == user and r.get("status") == "pending")
+    return {"deposits": mine, "withdraws": 0}
+
+
 def page(request: Request, name: str, active: str, **extra):
     user = get_user(request)
     role = role_of(user)
@@ -90,9 +283,101 @@ def page(request: Request, name: str, active: str, **extra):
         "role": role,
         "is_owner": role == "owner",
         "active": active,
+        "counts": nav_counts(user) if role else {"deposits": 0, "withdraws": 0},
+        "rate": SETTINGS.get("syp_rate"),
     }
     ctx.update(extra)
     return templates.TemplateResponse(name, ctx)
+
+
+def owner_dashboard() -> dict:
+    today = _today()
+    dep_today = dep_today_n = wd_today = 0.0
+    pending: list[dict] = []
+    days = {}
+    for i in range(6, -1, -1):
+        day = datetime.fromtimestamp(time.time() - i * 86400).strftime("%Y-%m-%d")
+        days[day] = 0.0
+
+    per_bot = []
+    for bot in BOTS.values():
+        b_today = b_pend_d = b_pend_w = 0
+        for row in bot.get("bot_deposits") or []:
+            when = str(row.get("approved_at") or row.get("time") or "")
+            if row.get("status") == "approved":
+                credit = float(row.get("credited", row.get("amount")) or 0)
+                if when.startswith(today):
+                    dep_today += credit
+                    dep_today_n += 1
+                    b_today += credit
+                if when[:10] in days:
+                    days[when[:10]] += credit
+            elif row.get("status") in APPROVABLE:
+                b_pend_d += 1
+                pending.append({"kind": "deposit", "bot": bot, "row": row, "time": row.get("time", "")})
+        for row in bot.get("withdraws") or []:
+            if not row.get("id"):
+                continue
+            if row.get("status") == "pending":
+                b_pend_w += 1
+                pending.append({"kind": "withdraw", "bot": bot, "row": row, "time": row.get("time", "")})
+            elif row.get("status") == "paid" and str(row.get("decided_at") or "").startswith(today):
+                wd_today += float(row.get("net") or 0)
+        players = (bot.get("players") or {}).values()
+        per_bot.append({
+            "bot": bot,
+            "players": len(players),
+            "balances": round(sum(float(p.get("balance") or 0) for p in players), 2),
+            "today": round(b_today, 2),
+            "pending_d": b_pend_d,
+            "pending_w": b_pend_w,
+        })
+
+    cashiers = {name: {"name": name, "count": 0, "sum": 0.0, "pending": 0} for name in CASHIERS}
+    for row in load_deposits():
+        c = cashiers.setdefault(row.get("cashier") or "—", {"name": row.get("cashier") or "—", "count": 0, "sum": 0.0, "pending": 0})
+        if row.get("status") == "pending":
+            c["pending"] += 1
+            pending.append({"kind": "manual", "bot": None, "row": row, "time": row.get("time", "")})
+        elif row.get("status") == "approved":
+            when = str(row.get("approved_at") or row.get("time") or "")
+            usd = _usd(row.get("amount"), row.get("currency"))
+            if when.startswith(today):
+                c["count"] += 1
+                c["sum"] += usd
+                dep_today += usd
+                dep_today_n += 1
+            if when[:10] in days:
+                days[when[:10]] += usd
+
+    pending.sort(key=lambda item: item["time"], reverse=True)
+    peak = max(days.values()) or 1
+    chart = [{"day": d[5:], "value": round(v, 2), "pct": round(v / peak * 100)} for d, v in days.items()]
+    return {
+        "dep_today": round(dep_today, 2),
+        "dep_today_n": int(dep_today_n),
+        "wd_today": round(wd_today, 2),
+        "pending_total": len(pending),
+        "pending": pending[:8],
+        "players": sum(b["players"] for b in per_bot),
+        "balances": round(sum(b["balances"] for b in per_bot), 2),
+        "per_bot": per_bot,
+        "cashiers": sorted(cashiers.values(), key=lambda c: -c["sum"]),
+        "chart": chart,
+        "week_total": round(sum(days.values()), 2),
+    }
+
+
+def cashier_dashboard(user: str) -> dict:
+    today = _today()
+    rows = [r for r in load_deposits() if r.get("cashier") == user]
+    today_rows = [r for r in rows if str(r.get("time", "")).startswith(today)]
+    return {
+        "today_n": len(today_rows),
+        "today_sum": round(sum(_usd(r.get("amount"), r.get("currency")) for r in today_rows), 2),
+        "pending": sum(1 for r in rows if r.get("status") == "pending"),
+        "recent": rows[:6],
+    }
 
 
 def apply_rate(data: dict, side: str = "sell") -> float:
@@ -102,22 +387,13 @@ def apply_rate(data: dict, side: str = "sell") -> float:
     SETTINGS["rate_sell"] = float(data["sell"])
     SETTINGS["rate_side"] = side
     SETTINGS["rate_updated"] = data.get("timestamp") or ""
+    save_settings_file()
     for info in BOTS.values():
         info["syp_rate"] = value
         info["rate_buy"] = SETTINGS["rate_buy"]
         info["rate_sell"] = SETTINGS["rate_sell"]
     save_bots(BOTS)
     return value
-
-
-async def refresh_loop():
-    while True:
-        try:
-            data = await asyncio.to_thread(fetch_market_rate)
-            apply_rate(data, SETTINGS.get("rate_side") or "sell")
-        except Exception:
-            pass
-        await asyncio.sleep(300)
 
 
 @app.on_event("startup")
@@ -128,23 +404,23 @@ async def startup():
             BOTS.update(load_bots())
             bind(BOTS)
         except Exception:
-            pass
+            log.exception("Could not load bots")
         try:
             data = await asyncio.to_thread(fetch_market_rate)
             apply_rate(data, SETTINGS.get("rate_side") or "sell")
-        except Exception:
-            pass
+        except Exception as exc:
+            log.warning("Rate refresh failed: %s", exc)
         try:
             await start_all(BOTS)
         except Exception:
-            pass
+            log.exception("Could not start bots")
         while True:
+            await asyncio.sleep(300)
             try:
                 data = await asyncio.to_thread(fetch_market_rate)
                 apply_rate(data, SETTINGS.get("rate_side") or "sell")
-            except Exception:
-                pass
-            await asyncio.sleep(300)
+            except Exception as exc:
+                log.warning("Rate refresh failed: %s", exc)
 
     asyncio.create_task(boot())
 
@@ -154,14 +430,9 @@ async def home(request: Request):
     user = require_login(request)
     if not user:
         return RedirectResponse("/login")
-    return page(
-        request,
-        "dashboard.html",
-        "home",
-        bots=list(BOTS.values()),
-        cashiers=list(CASHIERS.keys()),
-        settings=SETTINGS,
-    )
+    if role_of(user) == "owner":
+        return page(request, "dashboard.html", "home", settings=SETTINGS, d=owner_dashboard())
+    return page(request, "dashboard.html", "home", settings=SETTINGS, cd=cashier_dashboard(user))
 
 
 @app.get("/health")
@@ -176,13 +447,24 @@ async def login_page(request: Request):
 
 @app.post("/login")
 async def login(request: Request, username: str = Form(...), password: str = Form(...)):
-    ok = OWNERS.get(username) == password or (
-        username in CASHIERS and CASHIERS[username]["password"] == password
-    )
+    ip = _client_ip(request)
+    if _locked(ip):
+        return templates.TemplateResponse(
+            "login.html", {"request": request, "error": "محاولات كثيرة. حاول بعد 15 دقيقة."}, status_code=429
+        )
+    username = username.strip()
+    ok = False
+    if username in OWNERS:
+        ok = hmac.compare_digest(OWNERS[username].encode(), password.encode())
+    elif username in CASHIERS:
+        ok = check_password(password, CASHIERS[username].get("password_hash", ""))
     if ok:
+        _FAILS.pop(ip, None)
+        request.session.clear()
         request.session["user"] = username
         return RedirectResponse("/", status_code=303)
-    return templates.TemplateResponse("login.html", {"request": request, "error": "خطأ في البيانات"})
+    _FAILS.setdefault(ip, []).append(time.monotonic())
+    return templates.TemplateResponse("login.html", {"request": request, "error": "خطأ في البيانات"}, status_code=401)
 
 
 @app.get("/logout")
@@ -193,16 +475,14 @@ async def logout(request: Request):
 
 @app.get("/bots", response_class=HTMLResponse)
 async def bots_page(request: Request):
-    user = require_login(request)
-    if not user or role_of(user) != "owner":
+    if not require_owner(request):
         return RedirectResponse("/")
     return page(request, "bots.html", "bots", bots=list(BOTS.values()))
 
 
 @app.get("/bots/new", response_class=HTMLResponse)
 async def new_bot_page(request: Request):
-    user = require_login(request)
-    if not user or role_of(user) != "owner":
+    if not require_owner(request):
         return RedirectResponse("/")
     return page(request, "new_bot.html", "bots")
 
@@ -219,22 +499,24 @@ async def create_bot(
     shamcash_secret2: str = Form(""),
     shamcash_secret3: str = Form(""),
 ):
-    user = require_login(request)
-    if not user or role_of(user) != "owner":
+    if not require_owner(request):
         return RedirectResponse("/")
     bot_id = secrets.token_hex(4)
+    cashier_user = cashier_user.strip()
     if generate or not cashier_user:
         cashier_user = f"cashier_{bot_id[:4]}"
-        cashier_pass = secrets.token_urlsafe(8)
-    if cashier_user in OWNERS:
-        return page(request, "new_bot.html", "bots", error="هذا الاسم محجوز للمالك")
-    CASHIERS[cashier_user] = {"password": cashier_pass, "name": name}
+        cashier_pass = secrets.token_urlsafe(9)
+    if cashier_user in OWNERS or cashier_user in CASHIERS:
+        return page(request, "new_bot.html", "bots", error="اسم الكاشير مستخدم أو محجوز")
+    if len(cashier_pass) < 8:
+        return page(request, "new_bot.html", "bots", error="كلمة مرور الكاشير 8 أحرف على الأقل")
+    CASHIERS[cashier_user] = {"password_hash": hash_password(cashier_pass), "name": name}
+    _write_json(CASHIERS_FILE, CASHIERS)
     BOTS[bot_id] = {
         "id": bot_id,
         "name": name,
         "token": token.strip(),
         "cashier_user": cashier_user,
-        "cashier_pass": cashier_pass,
         "created": datetime.now().strftime("%Y-%m-%d %H:%M"),
         "status": "starting",
         "logo": "",
@@ -252,18 +534,23 @@ async def create_bot(
     save_bots(BOTS)
     await start_bot(bot_id, BOTS[bot_id])
     save_bots(BOTS)
+    # Shown ONCE on the next page; only the hash is kept.
+    request.session["new_cashier"] = {"user": cashier_user, "password": cashier_pass}
     return RedirectResponse(f"/bots/{bot_id}", status_code=303)
 
 
 @app.post("/bots/{bot_id}/logo")
 async def upload_logo(request: Request, bot_id: str, logo: UploadFile = File(...)):
-    user = require_login(request)
-    if not user or role_of(user) != "owner":
+    if not require_owner(request):
         return RedirectResponse("/")
     info = BOTS.get(bot_id)
     if not info:
         return RedirectResponse("/bots")
-    data = await logo.read()
+    data = await logo.read(MAX_LOGO_BYTES + 1)
+    is_jpeg = data[:3] == bytes([0xFF, 0xD8, 0xFF])
+    is_png = data[:8] == bytes([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
+    if len(data) > MAX_LOGO_BYTES or not (is_jpeg or is_png):
+        return RedirectResponse(f"/bots/{bot_id}?logo_err=1", status_code=303)
     path = LOGOS / f"{bot_id}.jpg"
     path.write_bytes(data)
     info["logo"] = str(path)
@@ -275,8 +562,7 @@ async def upload_logo(request: Request, bot_id: str, logo: UploadFile = File(...
 
 @app.get("/bots/{bot_id}", response_class=HTMLResponse)
 async def bot_page(request: Request, bot_id: str):
-    user = require_login(request)
-    if not user or role_of(user) != "owner":
+    if not require_owner(request):
         return RedirectResponse("/")
     info = BOTS.get(bot_id)
     if not info:
@@ -291,7 +577,8 @@ async def bot_page(request: Request, bot_id: str):
     info.setdefault("shamcash_secret1", "")
     info.setdefault("shamcash_secret2", "")
     info.setdefault("shamcash_secret3", "")
-    return page(request, "bot.html", "bots", bot=info)
+    new_cashier = request.session.pop("new_cashier", None)
+    return page(request, "bot.html", "bots", bot=info, new_cashier=new_cashier)
 
 
 @app.post("/bots/{bot_id}/settings")
@@ -311,20 +598,17 @@ async def save_bot_settings(
     max_withdraw: float = Form(133000),
     withdraw_fee: float = Form(15),
 ):
-    user = require_login(request)
-    if not user or role_of(user) != "owner":
+    if not require_owner(request):
         return RedirectResponse("/")
     info = BOTS.get(bot_id)
     if not info:
         return RedirectResponse("/bots")
     info.update({
-        "shamcash_api_key": shamcash_api_key.strip(),
         "shamcash_secret1": shamcash_secret1.strip(),
         "shamcash_secret2": shamcash_secret2.strip(),
         "shamcash_secret3": shamcash_secret3.strip(),
         "agent_base_url": agent_base_url.strip().rstrip("/"),
         "agent_username": agent_username.strip(),
-        "agent_password": agent_password.strip(),
         "syp_rate": SETTINGS["syp_rate"],
         "min_deposit": min_deposit,
         "max_deposit": max_deposit,
@@ -332,35 +616,99 @@ async def save_bot_settings(
         "max_withdraw": max_withdraw,
         "withdraw_fee": withdraw_fee,
     })
+    # Secret fields are never sent back to the browser; an empty box means "keep the current one".
+    if shamcash_api_key.strip():
+        info["shamcash_api_key"] = shamcash_api_key.strip()
+    if agent_password.strip():
+        info["agent_password"] = agent_password.strip()
     save_bots(BOTS)
     return RedirectResponse(f"/bots/{bot_id}?saved=1", status_code=303)
 
 
+def _find(rows: list, row_id: str) -> dict | None:
+    return next((r for r in rows or [] if r.get("id") == row_id), None)
+
+
 @app.post("/bots/{bot_id}/deposits/{deposit_id}/approve")
-async def approve_bot_deposit(request: Request, bot_id: str, deposit_id: str):
-    user = require_login(request)
-    if not user or role_of(user) != "owner":
+async def approve_bot_deposit(request: Request, bot_id: str, deposit_id: str, next: str = Form("")):
+    if not require_owner(request):
         return RedirectResponse("/")
     info = BOTS.get(bot_id)
     if not info:
         return RedirectResponse("/bots")
-    for row in info.get("bot_deposits") or []:
-        if row.get("id") == deposit_id and row.get("status") in ("pending", "verified"):
-            row["status"] = "approved"
-            players = info.get("players") or {}
-            player = players.get(str(row.get("telegram_id")))
-            if player is not None:
-                player["balance"] = float(player.get("balance") or 0) + float(row.get("amount") or 0)
-            await notify(bot_id, int(row.get("telegram_id") or 0), f"تم قبول الشحن {row.get('amount')} USD")
-    save_bots(BOTS)
-    return RedirectResponse(f"/bots/{bot_id}", status_code=303)
+    row = _find(info.get("bot_deposits"), deposit_id)
+    # Status is changed BEFORE any await, so a double click can't credit twice.
+    if row and row.get("status") in APPROVABLE:
+        credit = _money(row.get("credit_usd", row.get("amount")))  # verified amount, not the typed one
+        player = (info.get("players") or {}).get(str(row.get("telegram_id")))
+        bonus = apply_deposit_bonus(player, credit)  # percent coupon the player activated earlier
+        row["status"] = "approved"
+        row["credited"] = _money(credit + bonus)
+        row["bonus"] = bonus
+        row["approved_at"] = datetime.now().strftime("%Y-%m-%d %H:%M")
+        if player is not None:
+            player["balance"] = _money(_money(player.get("balance")) + credit + bonus)
+        save_bots(BOTS)
+        extra = f" + بونص {bonus} USD" if bonus else ""
+        await notify(bot_id, int(row.get("telegram_id") or 0), f"تم قبول الشحن {credit} USD{extra}")
+    return RedirectResponse(_safe_next(next, f"/bots/{bot_id}"), status_code=303)
+
+
+@app.post("/bots/{bot_id}/deposits/{deposit_id}/reject")
+async def reject_bot_deposit(request: Request, bot_id: str, deposit_id: str, next: str = Form("")):
+    if not require_owner(request):
+        return RedirectResponse("/")
+    info = BOTS.get(bot_id)
+    if not info:
+        return RedirectResponse("/bots")
+    row = _find(info.get("bot_deposits"), deposit_id)
+    if row and row.get("status") in APPROVABLE:
+        row["status"] = "rejected"
+        save_bots(BOTS)
+        await notify(bot_id, int(row.get("telegram_id") or 0), "تم رفض طلب الشحن. تواصل مع الدعم.")
+    return RedirectResponse(_safe_next(next, f"/bots/{bot_id}"), status_code=303)
+
+
+@app.post("/bots/{bot_id}/withdraws/{withdraw_id}/paid")
+async def mark_withdraw_paid(request: Request, bot_id: str, withdraw_id: str, next: str = Form("")):
+    if not require_owner(request):
+        return RedirectResponse("/")
+    info = BOTS.get(bot_id)
+    if not info:
+        return RedirectResponse("/bots")
+    row = _find(info.get("withdraws"), withdraw_id)
+    if row and row.get("status") == "pending":
+        row["status"] = "paid"
+        row["decided_at"] = datetime.now().strftime("%Y-%m-%d %H:%M")
+        save_bots(BOTS)
+        await notify(bot_id, int(row.get("telegram_id") or 0), f"تم تنفيذ السحب {row.get('net')} USD")
+    return RedirectResponse(_safe_next(next, f"/bots/{bot_id}"), status_code=303)
+
+
+@app.post("/bots/{bot_id}/withdraws/{withdraw_id}/reject")
+async def reject_withdraw(request: Request, bot_id: str, withdraw_id: str, next: str = Form("")):
+    if not require_owner(request):
+        return RedirectResponse("/")
+    info = BOTS.get(bot_id)
+    if not info:
+        return RedirectResponse("/bots")
+    row = _find(info.get("withdraws"), withdraw_id)
+    if row and row.get("status") == "pending":
+        row["status"] = "rejected"
+        row["decided_at"] = datetime.now().strftime("%Y-%m-%d %H:%M")
+        player = (info.get("players") or {}).get(str(row.get("telegram_id")))
+        if player is not None:  # give the held money back
+            player["balance"] = _money(_money(player.get("balance")) + _money(row.get("amount")))
+        save_bots(BOTS)
+        await notify(bot_id, int(row.get("telegram_id") or 0), f"تم رفض السحب وإعادة {row.get('amount')} USD لرصيدك")
+    return RedirectResponse(_safe_next(next, f"/bots/{bot_id}"), status_code=303)
 
 
 @app.get("/offers", response_class=HTMLResponse)
 async def offers_page(request: Request):
-    user = require_login(request)
+    user = require_owner(request)
     if not user:
-        return RedirectResponse("/login")
+        return RedirectResponse("/")
     return page(request, "offers.html", "offers", offers=load_offers())
 
 
@@ -374,9 +722,9 @@ async def create_offer(
     max_uses: int = Form(100),
     note: str = Form(""),
 ):
-    user = require_login(request)
+    user = require_owner(request)
     if not user:
-        return RedirectResponse("/login")
+        return RedirectResponse("/")
     offers = load_offers()
     offers.insert(0, {
         "id": secrets.token_hex(4),
@@ -397,9 +745,9 @@ async def create_offer(
 
 @app.post("/offers/{offer_id}/toggle")
 async def toggle_offer(request: Request, offer_id: str):
-    user = require_login(request)
+    user = require_owner(request)
     if not user:
-        return RedirectResponse("/login")
+        return RedirectResponse("/")
     offers = load_offers()
     for offer in offers:
         if offer["id"] == offer_id:
@@ -410,9 +758,9 @@ async def toggle_offer(request: Request, offer_id: str):
 
 @app.post("/offers/{offer_id}/delete")
 async def delete_offer(request: Request, offer_id: str):
-    user = require_login(request)
+    user = require_owner(request)
     if not user:
-        return RedirectResponse("/login")
+        return RedirectResponse("/")
     save_offers([o for o in load_offers() if o["id"] != offer_id])
     return RedirectResponse("/offers", status_code=303)
 
@@ -423,9 +771,17 @@ async def deposits_page(request: Request):
     if not user:
         return RedirectResponse("/login")
     rows = load_deposits()
+    bot_rows = []
     if role_of(user) != "owner":
         rows = [d for d in rows if d.get("cashier") == user]
-    return page(request, "deposits.html", "deposits", deposits=rows)
+    else:
+        status = request.query_params.get("status", "open")
+        for bot, row in _all_bot_deposits():
+            if status == "all" or (status == "open" and row.get("status") in APPROVABLE) or row.get("status") == status:
+                bot_rows.append({"bot": bot, "row": row})
+        bot_rows.sort(key=lambda item: str(item["row"].get("time", "")), reverse=True)
+    return page(request, "deposits.html", "deposits", deposits=rows, bot_rows=bot_rows[:200],
+                status=request.query_params.get("status", "open"))
 
 
 @app.post("/deposits")
@@ -441,10 +797,12 @@ async def add_deposit(
     user = require_login(request)
     if not user:
         return RedirectResponse("/login")
-    rows = load_deposits()
     tx = tx_id.strip()
-    if any(d.get("tx_id") == tx for d in rows):
+    if not tx or amount <= 0:
+        return RedirectResponse("/deposits?bad=1", status_code=303)
+    if tx_already_used(tx):  # checks this page AND every bot's requests
         return RedirectResponse("/deposits?dup=1", status_code=303)
+    rows = load_deposits()
     rows.insert(0, {
         "id": secrets.token_hex(4),
         "player": player.strip(),
@@ -461,37 +819,31 @@ async def add_deposit(
     return RedirectResponse("/deposits?saved=1", status_code=303)
 
 
-def _set_deposit_status(deposit_id: str, status: str):
-    rows = load_deposits()
-    for row in rows:
-        if row["id"] == deposit_id:
-            row["status"] = status
-    save_deposits(rows)
-
-
 @app.post("/deposits/{deposit_id}/approve")
 async def approve_deposit(request: Request, deposit_id: str):
-    user = require_login(request)
-    if not user or role_of(user) != "owner":
+    if not require_owner(request):
         return RedirectResponse("/")
     rows = load_deposits()
-    for row in rows:
-        if row["id"] == deposit_id:
-            row["status"] = "approved"
-            telegram_id = row.get("telegram_id")
-            bot_id = row.get("bot_id")
-            if telegram_id and bot_id:
-                await notify(bot_id, int(telegram_id), f"تم قبول الشحن {row.get('amount')} {row.get('currency', 'USD')}")
-    save_deposits(rows)
+    row = _find(rows, deposit_id)
+    if row and row.get("status") == "pending":
+        row["status"] = "approved"
+        row["approved_at"] = datetime.now().strftime("%Y-%m-%d %H:%M")
+        save_deposits(rows)
+        telegram_id, bot_id = row.get("telegram_id"), row.get("bot_id")
+        if telegram_id and bot_id:
+            await notify(bot_id, int(telegram_id), f"تم قبول الشحن {row.get('amount')} {row.get('currency', 'USD')}")
     return RedirectResponse("/deposits", status_code=303)
 
 
 @app.post("/deposits/{deposit_id}/reject")
 async def reject_deposit(request: Request, deposit_id: str):
-    user = require_login(request)
-    if not user or role_of(user) != "owner":
+    if not require_owner(request):
         return RedirectResponse("/")
-    _set_deposit_status(deposit_id, "rejected")
+    rows = load_deposits()
+    row = _find(rows, deposit_id)
+    if row and row.get("status") == "pending":  # an approved deposit can't be flipped to rejected
+        row["status"] = "rejected"
+        save_deposits(rows)
     return RedirectResponse("/deposits", status_code=303)
 
 
@@ -534,8 +886,8 @@ async def refresh_prices(request: Request, side: str = Form("sell")):
     if not user:
         return RedirectResponse("/login")
     try:
-        data = fetch_market_rate()
-        value = apply_rate(data, side)
+        data = await asyncio.to_thread(fetch_market_rate)
+        apply_rate(data, side)
     except Exception as exc:
         return page(request, "prices.html", "prices", settings=SETTINGS, rate_error=str(exc))
     return RedirectResponse("/prices?saved=1", status_code=303)
@@ -560,6 +912,7 @@ async def save_prices(
         "max_withdraw": max_withdraw,
         "withdraw_fee": withdraw_fee,
     })
+    save_settings_file()
     for info in BOTS.values():
         info["syp_rate"] = SETTINGS["syp_rate"]
         info["min_deposit"] = min_deposit
@@ -573,8 +926,7 @@ async def save_prices(
 
 @app.get("/settings", response_class=HTMLResponse)
 async def settings_page(request: Request):
-    user = require_login(request)
-    if not user or role_of(user) != "owner":
+    if not require_owner(request):
         return RedirectResponse("/")
     return page(request, "settings.html", "settings", settings=SETTINGS)
 
@@ -586,30 +938,106 @@ async def save_settings(
     shamcash_secret2: str = Form(""),
     shamcash_secret3: str = Form(""),
 ):
-    user = require_login(request)
-    if not user or role_of(user) != "owner":
+    if not require_owner(request):
         return RedirectResponse("/")
     SETTINGS.update({
         "shamcash_secret1": shamcash_secret1,
         "shamcash_secret2": shamcash_secret2,
         "shamcash_secret3": shamcash_secret3,
     })
+    save_settings_file()
     return RedirectResponse("/settings?saved=1", status_code=303)
 
 
 @app.get("/users", response_class=HTMLResponse)
 async def users_page(request: Request):
-    user = require_login(request)
-    if not user or role_of(user) != "owner":
+    if not require_owner(request):
         return RedirectResponse("/")
-    users = []
+    q = request.query_params.get("q", "").strip().lower()
+    bot_filter = request.query_params.get("bot", "")
+    players = []
     for bot in BOTS.values():
-        for player in (bot.get("players") or {}).values():
-            users.append({
-                "bot": bot.get("name"),
-                "username": player.get("username"),
-                "balance": player.get("balance", 0),
-                "accounts": len(player.get("accounts") or []),
-                "status": "active",
+        if bot_filter and bot.get("id") != bot_filter:
+            continue
+        deposits_by_player: dict[str, list] = {}
+        for row in bot.get("bot_deposits") or []:
+            deposits_by_player.setdefault(str(row.get("telegram_id")), []).append(row)
+        for key, player in (bot.get("players") or {}).items():
+            haystack = f"{player.get('username', '')} {player.get('name', '')} {key}".lower()
+            if q and q not in haystack:
+                continue
+            approved = [r for r in deposits_by_player.get(key, []) if r.get("status") == "approved"]
+            players.append({
+                "bot": bot,
+                "key": key,
+                "p": player,
+                "deposited": round(sum(float(r.get("credited", r.get("amount")) or 0) for r in approved), 2),
+                "deposits": len(approved),
             })
-    return page(request, "users.html", "users", users=users)
+    players.sort(key=lambda item: -float(item["p"].get("balance") or 0))
+    return page(request, "users.html", "users", players=players[:300], total=len(players),
+                q=request.query_params.get("q", ""), bot_filter=bot_filter, bots=list(BOTS.values()))
+
+
+def _player_or_none(bot_id: str, telegram_id: str):
+    info = BOTS.get(bot_id)
+    if not info:
+        return None, None
+    return info, (info.get("players") or {}).get(telegram_id)
+
+
+@app.post("/players/{bot_id}/{telegram_id}/adjust")
+async def adjust_player(request: Request, bot_id: str, telegram_id: str,
+                        amount: float = Form(...), reason: str = Form(""), next: str = Form("")):
+    user = require_owner(request)
+    if not user:
+        return RedirectResponse("/")
+    back = _safe_next(next, "/users")
+    info, player = _player_or_none(bot_id, telegram_id)
+    if player is None or amount == 0 or amount != amount:
+        return RedirectResponse(back, status_code=303)
+    new_balance = _money(_money(player.get("balance")) + amount)
+    if new_balance < 0:
+        sep = "&" if "?" in back else "?"
+        return RedirectResponse(f"{back}{sep}err=neg", status_code=303)
+    player["balance"] = new_balance
+    info.setdefault("adjustments", []).insert(0, {
+        "time": datetime.now().strftime("%Y-%m-%d %H:%M"),
+        "player": player.get("username"),
+        "telegram_id": telegram_id,
+        "amount": _money(amount),
+        "reason": reason.strip()[:200] or "تعديل يدوي",
+        "by": user,
+    })
+    save_bots(BOTS)
+    sign = "+" if amount > 0 else ""
+    await notify(bot_id, int(telegram_id), f"تم تعديل رصيدك {sign}{_money(amount)} USD. رصيدك الآن: {new_balance} USD")
+    sep = "&" if "?" in back else "?"
+    return RedirectResponse(f"{back}{sep}ok=1", status_code=303)
+
+
+@app.post("/players/{bot_id}/{telegram_id}/ban")
+async def toggle_ban(request: Request, bot_id: str, telegram_id: str, next: str = Form("")):
+    if not require_owner(request):
+        return RedirectResponse("/")
+    _info, player = _player_or_none(bot_id, telegram_id)
+    if player is not None:
+        player["banned"] = not player.get("banned", False)
+        save_bots(BOTS)
+    return RedirectResponse(_safe_next(next, "/users"), status_code=303)
+
+
+@app.get("/withdraws", response_class=HTMLResponse)
+async def withdraws_page(request: Request):
+    if not require_owner(request):
+        return RedirectResponse("/")
+    status = request.query_params.get("status", "pending")
+    rows = [
+        {"bot": bot, "row": row}
+        for bot, row in _all_withdraws()
+        if status == "all" or row.get("status") == status
+    ]
+    rows.sort(key=lambda item: str(item["row"].get("time", "")), reverse=True)
+    pending = [row for _, row in _all_withdraws() if row.get("status") == "pending"]
+    return page(request, "withdraws.html", "withdraws", rows=rows[:300], status=status,
+                pending_sum=round(sum(float(r.get("net") or 0) for r in pending), 2))

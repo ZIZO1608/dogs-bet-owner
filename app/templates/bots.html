@@ -3,25 +3,33 @@
 {% block body %}
 <div class="top">
   <div>
-    <p class="kicker">Bots</p>
+    <p class="kicker">البوتات</p>
     <h1>البوتات</h1>
+    <p class="sub">كل بوت له كاشير وإعدادات ShamCash خاصة به.</p>
   </div>
-  <a class="btn" href="/bots/new">بوت جديد</a>
+  <div class="top-actions"><a class="btn" href="/bots/new"><svg class="icon"><use href="#i-plus"/></svg>بوت جديد</a></div>
 </div>
-{% if request.query_params.get('logo') %}<p class="ok">تم حفظ اللوجو.</p>{% endif %}
-<div class="card">
-  <table>
-    <tr><th>الاسم</th><th>الحالة</th><th>الإجراءات</th><th></th></tr>
-    {% for b in bots %}
-    <tr>
-      <td>{{ b.name }}</td>
-      <td>{{ b.status or 'saved' }}</td>
-      <td>{{ b.actions|length }}</td>
-      <td><a href="/bots/{{ b.id }}">فتح</a></td>
-    </tr>
-    {% else %}
-    <tr><td colspan="4">لا توجد بوتات بعد. أنشئ البوت من جديد بالتوكن الكامل.</td></tr>
-    {% endfor %}
-  </table>
-</div>
+{% if request.query_params.get('logo') %}<div class="notice ok"><svg class="icon"><use href="#i-check"/></svg>تم حفظ اللوجو.</div>{% endif %}
+<section class="card flush">
+  <div class="table-wrap">
+    <table class="cards">
+      <thead><tr><th>الاسم</th><th>الحالة</th><th class="n">اللاعبين</th><th>الكاشير</th><th>أُنشئ</th><th></th></tr></thead>
+      <tbody>
+      {% for b in bots %}
+      {% set st = b.status or 'saved' %}
+      <tr>
+        <td class="primary" data-label="الاسم"><a href="/bots/{{ b.id }}">{{ b.name }}</a></td>
+        <td data-label="الحالة">{% set bs = bot_status(st) %}<span class="pill {{ bs[1] }}" title="{{ st }}">{{ bs[0] }}</span></td>
+        <td class="n" data-label="اللاعبين">{{ (b.players or {})|length }}</td>
+        <td data-label="الكاشير">{{ b.cashier_user or '—' }}</td>
+        <td data-label="أُنشئ">{{ b.created }}</td>
+        <td class="acts" data-label=""><div class="actions"><a class="btn ghost sm" href="/bots/{{ b.id }}">فتح</a></div></td>
+      </tr>
+      {% else %}
+      <tr><td colspan="6" data-label=""><div class="empty"><svg class="icon"><use href="#i-bot"/></svg><div>لا توجد بوتات بعد.</div><p><a class="btn sm" href="/bots/new">أنشئ أول بوت</a></p></div></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
 {% endblock %}

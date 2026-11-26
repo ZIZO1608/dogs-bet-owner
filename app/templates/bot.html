@@ -1,103 +1,135 @@
 {% extends "base.html" %}
 {% block title %}{{ bot.name }}{% endblock %}
 {% block body %}
+{% set here = '/bots/' ~ bot.id %}
+{% set st = bot.status or 'saved' %}
 <div class="top">
   <div>
-    <p class="kicker">{{ bot.status or 'saved' }}</p>
+    <p class="kicker"><a href="/bots">البوتات</a> / {{ bot.name }}</p>
     <h1>{{ bot.name }}</h1>
+    <p class="sub">{% set bs = bot_status(st) %}<span class="pill {{ bs[1] }}" title="{{ st }}">{{ bs[0] }}</span>
+      · أُنشئ {{ bot.created }}</p>
   </div>
-  <a class="btn ghost" href="/bots">رجوع</a>
+  <div class="top-actions"><a class="btn ghost" href="/bots">رجوع</a></div>
 </div>
-{% if request.query_params.get('saved') %}<p class="ok">تم الحفظ.</p>{% endif %}
-<div class="grid">
-  <div class="card"><h3>الكاشير</h3><p>{{ bot.cashier_user }} / {{ bot.cashier_pass }}</p></div>
-  <div class="card"><h3>سعر الدولار من API</h3><div class="num">{{ bot.syp_rate }}</div><p>بيع {{ bot.rate_sell or bot.syp_rate }}</p></div>
-  <div class="card"><h3>الإجراءات</h3><div class="num">{{ bot.actions|length }}</div></div>
+
+{% if request.query_params.get('saved') %}<div class="notice ok"><svg class="icon"><use href="#i-check"/></svg>تم الحفظ.</div>{% endif %}
+{% if new_cashier %}
+<div class="notice warn"><svg class="icon"><use href="#i-alert"/></svg>
+  <div>حساب الكاشير: <b>{{ new_cashier.user }}</b> / <b class="mono">{{ new_cashier.password }}</b><br>انسخ كلمة المرور الآن — لن تظهر مرة أخرى.</div>
 </div>
-<form method="post" action="/bots/{{ bot.id }}/settings" style="margin-top:14px">
-  <div class="card">
-    <h3>ShamCash</h3>
-    <p>هذه الأسرار تظهر للاعب عند الشحن، و API key يتحقق من رقم العملية.</p>
-    <label>API key من api.payment-api.shop</label>
-    <input name="shamcash_api_key" value="{{ bot.shamcash_api_key or '' }}">
-    <label>Secret 1 — توكن الهيدر</label>
-    <input name="shamcash_secret1" value="{{ bot.shamcash_secret1 }}">
-    <label>Secret 2</label>
-    <input name="shamcash_secret2" value="{{ bot.shamcash_secret2 }}">
-    <label>Secret 3</label>
-    <input name="shamcash_secret3" value="{{ bot.shamcash_secret3 }}">
+{% endif %}
+
+{% set players = (bot.players or {}).values()|list %}
+<div class="kpis">
+  <div class="card kpi"><div class="kpi-top">اللاعبين <span class="kpi-ico"><svg class="icon"><use href="#i-users"/></svg></span></div><div class="kpi-value">{{ players|length }}</div><div class="kpi-foot"><a href="/users?bot={{ bot.id }}">عرض اللاعبين ←</a></div></div>
+  <div class="card kpi"><div class="kpi-top">الكاشير <span class="kpi-ico"><svg class="icon"><use href="#i-key"/></svg></span></div><div class="kpi-value" style="font-size:18px">{{ bot.cashier_user or '—' }}</div><div class="kpi-foot">كلمة المرور مخفية</div></div>
+  <div class="card kpi"><div class="kpi-top">سعر الدولار <span class="kpi-ico"><svg class="icon"><use href="#i-rate"/></svg></span></div><div class="kpi-value">{{ "{:,.0f}".format((bot.syp_rate or 0)|float) }}</div><div class="kpi-foot">بيع {{ bot.rate_sell or bot.syp_rate }} · من الـ API</div></div>
+  <div class="card kpi"><div class="kpi-top">الإجراءات <span class="kpi-ico"><svg class="icon"><use href="#i-clock"/></svg></span></div><div class="kpi-value">{{ (bot.actions or [])|length }}</div><div class="kpi-foot">آخر 100 رسالة</div></div>
+</div>
+
+<section class="card flush">
+  <div class="card-head"><div><h2>طلبات الشحن</h2><p>«سيُضاف» هو المبلغ المتحقق منه، وليس ما كتبه اللاعب.</p></div></div>
+  <div class="table-wrap">
+    <table class="cards">
+      <thead><tr><th>اللاعب</th><th class="n">طلب</th><th class="n">سيُضاف</th><th>رقم العملية</th><th>التحقق</th><th></th></tr></thead>
+      <tbody>
+      {% for d in (bot.bot_deposits or [])[:50] %}
+        {% with show_bot = false %}{% include "_bot_deposit_row.html" %}{% endwith %}
+      {% else %}
+      <tr><td colspan="6" data-label=""><div class="empty">لا توجد طلبات شحن من البوت.</div></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
   </div>
-  <div class="card">
-    <h3>Agent API</h3>
-    <p>لإنشاء الحساب على المنصة.</p>
-    <label>Base URL</label>
-    <input name="agent_base_url" value="{{ bot.agent_base_url or '' }}" placeholder="https://agents.wolf4bet.com">
-    <label>Agent username</label>
-    <input name="agent_username" value="{{ bot.agent_username or '' }}">
-    <label>Agent password</label>
-    <input name="agent_password" value="{{ bot.agent_password or '' }}">
+</section>
+
+<section class="card flush row-gap">
+  <div class="card-head"><div><h2>طلبات السحب</h2><p>المبلغ يُخصم من رصيد اللاعب فور الطلب. الرفض يعيده.</p></div><a class="btn ghost sm" href="/withdraws">كل السحوبات</a></div>
+  <div class="table-wrap">
+    <table class="cards">
+      <thead><tr><th>اللاعب</th><th class="n">المبلغ</th><th class="n">ادفع له</th><th>إلى</th><th>الحالة</th><th></th></tr></thead>
+      <tbody>
+      {% for w in (bot.withdraws or [])[:50] if w.id %}
+      <tr>
+        <td class="primary" data-label="اللاعب">{{ w.player }}<span class="meta">{{ w.time }}</span></td>
+        <td class="n" data-label="المبلغ">{{ "{:,.2f}".format((w.amount or 0)|float) }}$ <span class="meta">رسوم {{ "{:,.2f}".format((w.fee or 0)|float) }}$</span></td>
+        <td class="n" data-label="ادفع له"><b>{{ "{:,.2f}".format((w.net or 0)|float) }}$</b></td>
+        <td class="mono" data-label="إلى">{{ w.destination }}</td>
+        <td data-label="الحالة"><span class="pill {{ 'ok' if w.status == 'paid' else 'bad' if w.status == 'rejected' else 'warn' }}">{{ {'paid': 'مدفوع', 'rejected': 'مرفوض'}.get(w.status, 'معلّق') }}</span></td>
+        <td class="acts" data-label="">
+          {% if w.status == 'pending' %}
+          <div class="actions">
+            <form method="post" action="/bots/{{ bot.id }}/withdraws/{{ w.id }}/paid"><input type="hidden" name="next" value="{{ here }}"><button type="submit" class="ok sm" data-confirm="تأكيد: دفعت {{ "{:,.2f}".format((w.net or 0)|float) }}$ إلى {{ w.destination }}؟">تم الدفع</button></form>
+            <form method="post" action="/bots/{{ bot.id }}/withdraws/{{ w.id }}/reject"><input type="hidden" name="next" value="{{ here }}"><button type="submit" class="danger sm" data-confirm="رفض وإرجاع {{ "{:,.2f}".format((w.amount or 0)|float) }}$ للاعب؟">رفض وإرجاع</button></form>
+          </div>
+          {% endif %}
+        </td>
+      </tr>
+      {% else %}
+      <tr><td colspan="6" data-label=""><div class="empty">لا توجد طلبات سحب.</div></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
   </div>
-  <div class="card">
-    <h3>الأسعار</h3>
-    <p>سعر الدولار يأتي من الـ API: {{ bot.syp_rate }}</p>
-    <label>أدنى شحن</label>
-    <input name="min_deposit" type="number" value="{{ bot.min_deposit }}">
-    <label>أعلى شحن</label>
-    <input name="max_deposit" type="number" value="{{ bot.max_deposit }}">
-    <label>أدنى سحب</label>
-    <input name="min_withdraw" type="number" value="{{ bot.min_withdraw }}">
-    <label>أعلى سحب</label>
-    <input name="max_withdraw" type="number" value="{{ bot.max_withdraw }}">
-    <label>رسوم السحب %</label>
-    <input name="withdraw_fee" type="number" value="{{ bot.withdraw_fee }}">
+</section>
+
+<form method="post" action="/bots/{{ bot.id }}/settings" class="row-gap">
+  <div class="grid-2">
+    <section class="card">
+      <div class="card-head"><div><h2>ShamCash</h2><p>الأسرار تظهر للاعب عند الشحن. الـ API key يتحقق من رقم العملية.</p></div></div>
+      <label for="b-api">API key من api.payment-api.shop</label>
+      <input id="b-api" name="shamcash_api_key" type="password" autocomplete="off" value=""
+             placeholder="{{ 'محفوظ — اتركه فارغاً للإبقاء عليه' if bot.shamcash_api_key else 'غير مضبوط' }}">
+      <label for="b-s1">Secret 1 — توكن الهيدر</label><input id="b-s1" name="shamcash_secret1" value="{{ bot.shamcash_secret1 }}" class="mono">
+      <label for="b-s2">Secret 2</label><input id="b-s2" name="shamcash_secret2" value="{{ bot.shamcash_secret2 }}" class="mono">
+      <label for="b-s3">Secret 3</label><input id="b-s3" name="shamcash_secret3" value="{{ bot.shamcash_secret3 }}" class="mono">
+    </section>
+    <section class="card">
+      <div class="card-head"><div><h2>Agent API</h2><p>لإنشاء حسابات اللاعبين على المنصة.</p></div></div>
+      <label for="b-url">Base URL</label><input id="b-url" name="agent_base_url" value="{{ bot.agent_base_url or '' }}" placeholder="https://agents.example.com" class="mono">
+      <label for="b-au">Agent username</label><input id="b-au" name="agent_username" value="{{ bot.agent_username or '' }}">
+      <label for="b-ap">Agent password</label>
+      <input id="b-ap" name="agent_password" type="password" autocomplete="new-password" value=""
+             placeholder="{{ 'محفوظة — اتركها فارغة للإبقاء عليها' if bot.agent_password else 'غير مضبوطة' }}">
+    </section>
   </div>
-  <button type="submit">حفظ الإعدادات</button>
+  <section class="card row-gap">
+    <div class="card-head"><div><h2>الحدود والرسوم لهذا البوت</h2><p>سعر الدولار يأتي من الـ API: {{ bot.syp_rate }}</p></div></div>
+    <div class="form-grid">
+      <div class="field"><label for="b-mind">أدنى شحن $</label><input id="b-mind" name="min_deposit" type="number" step="0.01" value="{{ bot.min_deposit }}"></div>
+      <div class="field"><label for="b-maxd">أعلى شحن $</label><input id="b-maxd" name="max_deposit" type="number" step="0.01" value="{{ bot.max_deposit }}"></div>
+      <div class="field"><label for="b-fee">رسوم السحب %</label><input id="b-fee" name="withdraw_fee" type="number" step="0.01" value="{{ bot.withdraw_fee }}"></div>
+      <div class="field"><label for="b-minw">أدنى سحب $</label><input id="b-minw" name="min_withdraw" type="number" step="0.01" value="{{ bot.min_withdraw }}"></div>
+      <div class="field"><label for="b-maxw">أعلى سحب $</label><input id="b-maxw" name="max_withdraw" type="number" step="0.01" value="{{ bot.max_withdraw }}"></div>
+    </div>
+  </section>
+  <div class="form-foot row-gap"><button type="submit">حفظ الإعدادات</button></div>
 </form>
-<div class="card" style="margin-top:14px">
-  <h3>اللوجو</h3>
-  <form method="post" action="/bots/{{ bot.id }}/logo" enctype="multipart/form-data">
-    <input type="file" name="logo" accept="image/*" required>
-    <button type="submit">رفع اللوجو</button>
+
+<section class="card row-gap">
+  <div class="card-head"><div><h2>اللوجو</h2><p>يصبح صورة البوت في تيليجرام ويظهر في رسالة الترحيب.</p></div></div>
+  <form method="post" action="/bots/{{ bot.id }}/logo" enctype="multipart/form-data" class="form-foot">
+    <input type="file" name="logo" accept="image/jpeg,image/png" required aria-label="ملف اللوجو">
+    <button type="submit" class="ghost">رفع اللوجو</button>
   </form>
+  {% if request.query_params.get('logo_err') %}<p class="err">الملف يجب أن يكون صورة JPG أو PNG وأصغر من 2MB.</p>{% endif %}
   {% if bot.logo_error %}<p class="err">{{ bot.logo_error }}</p>{% endif %}
-</div>
-<div class="card" style="margin-top:14px">
-  <h3>طلبات الشحن من البوت</h3>
-  <table>
-    <tr><th>الوقت</th><th>اللاعب</th><th>المبلغ</th><th>العملية</th><th>الحالة</th><th></th></tr>
-    {% for d in bot.bot_deposits or [] %}
-    <tr>
-      <td>{{ d.time }}</td>
-      <td>{{ d.player }}</td>
-      <td>{{ d.amount }} USD</td>
-      <td>{{ d.tx_id }}</td>
-      <td>{{ d.status }}{% if d.check and d.check.amount %}<br>{{ d.check.amount }} {{ d.check.currency }}{% endif %}</td>
-      <td>
-        {% if d.status == 'pending' %}
-        <form method="post" action="/bots/{{ bot.id }}/deposits/{{ d.id }}/approve" style="display:inline">
-          <button type="submit">قبول</button>
-        </form>
-        {% endif %}
-      </td>
-    </tr>
-    {% else %}
-    <tr><td colspan="6">لا توجد طلبات شحن من البوت.</td></tr>
-    {% endfor %}
-  </table>
-</div>
-<div class="card" style="margin-top:14px">
-  <h3>كل الإجراءات</h3>
-  <table>
-    <tr><th>الوقت</th><th>المستخدم</th><th>الإجراء</th></tr>
-    {% for a in bot.actions %}
-    <tr>
-      <td>{{ a.time }}</td>
-      <td>{{ a.user }}</td>
-      <td>{{ a.text }}</td>
-    </tr>
-    {% else %}
-    <tr><td colspan="3">لا توجد إجراءات بعد.</td></tr>
-    {% endfor %}
-  </table>
-</div>
+</section>
+
+<section class="card flush row-gap">
+  <div class="card-head"><div><h2>آخر الإجراءات</h2><p>ما كتبه اللاعبون في البوت</p></div></div>
+  <div class="table-wrap">
+    <table class="cards">
+      <thead><tr><th>الوقت</th><th>المستخدم</th><th>الإجراء</th></tr></thead>
+      <tbody>
+      {% for a in (bot.actions or [])[:30] %}
+      <tr><td data-label="الوقت">{{ a.time }}</td><td data-label="المستخدم">{{ a.user }}</td><td data-label="الإجراء">{{ a.text }}</td></tr>
+      {% else %}
+      <tr><td colspan="3" data-label=""><div class="empty">لا توجد إجراءات بعد.</div></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
 {% endblock %}

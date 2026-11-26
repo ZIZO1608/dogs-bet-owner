@@ -3,21 +3,19 @@
 {% block body %}
 <div class="top">
   <div>
-    <p class="kicker">Owner only</p>
+    <p class="kicker">للمالك فقط</p>
     <h1>ShamCash</h1>
+    <p class="sub">القيم الافتراضية العامة. كل بوت يمكن أن يكون له قيمه الخاصة من صفحته.</p>
   </div>
 </div>
-{% if request.query_params.get('saved') %}<p class="ok">تم حفظ الأسرار.</p>{% endif %}
-<form method="post">
-  <div class="card">
-    <p>الكاشير لا يرى هذه الصفحة.</p>
-    <label>Secret 1</label>
-    <input name="shamcash_secret1" value="{{ settings.shamcash_secret1 }}">
-    <label>Secret 2</label>
-    <input name="shamcash_secret2" value="{{ settings.shamcash_secret2 }}">
-    <label>Secret 3</label>
-    <input name="shamcash_secret3" value="{{ settings.shamcash_secret3 }}">
-  </div>
-  <button type="submit">حفظ</button>
-</form>
+{% if request.query_params.get('saved') %}<div class="notice ok"><svg class="icon"><use href="#i-check"/></svg>تم حفظ الأسرار.</div>{% endif %}
+<section class="card" style="max-width:640px">
+  <form method="post">
+    <label for="s-1">Secret 1</label><input id="s-1" name="shamcash_secret1" value="{{ settings.shamcash_secret1 }}" class="mono">
+    <label for="s-2">Secret 2</label><input id="s-2" name="shamcash_secret2" value="{{ settings.shamcash_secret2 }}" class="mono">
+    <label for="s-3">Secret 3</label><input id="s-3" name="shamcash_secret3" value="{{ settings.shamcash_secret3 }}" class="mono">
+    <p class="hint">الكاشير لا يرى هذه الصفحة.</p>
+    <div class="form-foot row-gap"><button type="submit">حفظ</button></div>
+  </form>
+</section>
 {% endblock %}

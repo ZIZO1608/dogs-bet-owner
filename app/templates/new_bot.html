@@ -3,32 +3,30 @@
 {% block body %}
 <div class="top">
   <div>
-    <p class="kicker">New bot</p>
+    <p class="kicker"><a href="/bots">البوتات</a> / جديد</p>
     <h1>إنشاء بوت</h1>
+    <p class="sub">خذ التوكن من @BotFather. البوت يبدأ العمل فوراً بعد الإنشاء.</p>
   </div>
 </div>
-{% if error %}<p class="err">{{ error }}</p>{% endif %}
+{% if error %}<div class="notice err"><svg class="icon"><use href="#i-alert"/></svg>{{ error }}</div>{% endif %}
 <form method="post">
-  <div class="card">
-    <label>اسم البوت</label>
-    <input name="name" required>
-    <label>Bot token</label>
-    <input name="token" required>
-    <label>اسم الكاشير</label>
-    <input name="cashier_user" placeholder="اتركه فارغاً للتوليد">
-    <label>كلمة مرور الكاشير</label>
-    <input name="cashier_pass" type="password">
-    <label class="check"><input type="checkbox" name="generate" value="1"> توليد كاشير تلقائي</label>
+  <div class="grid-2">
+    <section class="card">
+      <div class="card-head"><div><h2>البوت</h2></div></div>
+      <label for="n-name">اسم البوت</label><input id="n-name" name="name" required placeholder="Dogs Bet 1">
+      <label for="n-token">Bot token</label><input id="n-token" name="token" required class="mono" placeholder="123456:ABC..." autocomplete="off">
+      <div class="card-head row-gap"><div><h2>الكاشير</h2><p>اتركه فارغاً لنولّد اسماً وكلمة مرور قوية تلقائياً.</p></div></div>
+      <label for="n-cu">اسم الكاشير</label><input id="n-cu" name="cashier_user" placeholder="اختياري" autocomplete="off">
+      <label for="n-cp">كلمة مرور الكاشير</label><input id="n-cp" name="cashier_pass" type="password" placeholder="8 أحرف على الأقل" autocomplete="new-password">
+      <label class="check"><input type="checkbox" name="generate" value="1"> توليد كاشير تلقائي</label>
+    </section>
+    <section class="card">
+      <div class="card-head"><div><h2>ShamCash لهذا البوت</h2><p>تظهر للاعب عند الشحن. يمكن تعديلها لاحقاً.</p></div></div>
+      <label for="n-s1">Secret 1</label><input id="n-s1" name="shamcash_secret1" class="mono">
+      <label for="n-s2">Secret 2</label><input id="n-s2" name="shamcash_secret2" class="mono">
+      <label for="n-s3">Secret 3</label><input id="n-s3" name="shamcash_secret3" class="mono">
+    </section>
   </div>
-  <div class="card">
-    <h3>ShamCash لهذا البوت</h3>
-    <label>Secret 1</label>
-    <input name="shamcash_secret1">
-    <label>Secret 2</label>
-    <input name="shamcash_secret2">
-    <label>Secret 3</label>
-    <input name="shamcash_secret3">
-  </div>
-  <button type="submit">إنشاء وتشغيل</button>
+  <div class="form-foot row-gap"><button type="submit">إنشاء وتشغيل</button><a class="btn ghost" href="/bots">إلغاء</a></div>
 </form>
 {% endblock %}
