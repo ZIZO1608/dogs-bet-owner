@@ -189,6 +189,38 @@ def _limits(info: dict) -> tuple[float, float]:
     return float(info.get("min_deposit") or 1), float(info.get("max_deposit") or 100000)
 
 
+def verify_shamcash(info: dict, transaction_id: str) -> dict:
+    api_key = (info.get("shamcash_api_key") or "").strip()
+    if not api_key:
+        return {"ok": False, "error": "ضع ShamCash API key في صفحة البوت"}
+    req = urllib.request.Request(
+        "https://api.payment-api.shop/api/sham/transaction",
+        data=json.dumps({"transactionId": transaction_id}).encode(),
+        headers={
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=25) as resp:
+            data = json.loads(resp.read().decode())
+    except Exception as exc:
+        return {"ok": False, "error": str(exc)}
+    if not data.get("success"):
+        return {"ok": False, "error": data.get("message") or "العملية غير موجودة"}
+    tx = data.get("data") or {}
+    return {
+        "ok": True,
+        "amount": tx.get("amount"),
+        "currency": tx.get("currencyName") or "SYP",
+        "sender": tx.get("userName") or tx.get("peerUserName") or "",
+        "note": tx.get("note") or "",
+        "date": f"{tx.get('tranDate') or ''} {tx.get('tranTime') or ''}".strip(),
+    }
+    return float(info.get("min_deposit") or 1), float(info.get("max_deposit") or 100000)
+
+
 async def notify(bot_id: str, telegram_id: int, text: str) -> bool:
     bot = _bots.get(bot_id)
     if not bot:
@@ -321,18 +353,30 @@ async def start_bot(bot_id: str, info: dict) -> None:
             return
         if step == "deposit_tx":
             info.setdefault("bot_deposits", [])
-            info["bot_deposits"].insert(0, {
+            check = await asyncio.to_thread(verify_shamcash, info, text)
+            row = {
                 "id": uuid.uuid4().hex[:8],
                 "player": player["username"],
                 "telegram_id": player["telegram_id"],
                 "amount": state.get("amount"),
                 "tx_id": text,
-                "status": "pending",
+                "status": "verified" if check.get("ok") else "pending",
+                "check": check,
                 "time": datetime.now().strftime("%Y-%m-%d %H:%M"),
-            })
+            }
+            info["bot_deposits"].insert(0, row)
             save_bots(_store)
             _states.pop((bot_id, message.chat.id), None)
-            await message.answer("تم استلام طلب الشحن. سيتم التأكيد من لوحة المالك.", reply_markup=menu())
+            if check.get("ok"):
+                await message.answer(
+                    f"تم التحقق من العملية.\nالمبلغ: {check.get('amount')} {check.get('currency')}\nالمرسل: {check.get('sender')}\nبانتظار قبول المالك.",
+                    reply_markup=menu(),
+                )
+            else:
+                await message.answer(
+                    f"تم حفظ الطلب. التحقق: {check.get('error')}",
+                    reply_markup=menu(),
+                )
             return
         if step == "withdraw_amount":
             try:

@@ -298,6 +298,7 @@ async def bot_page(request: Request, bot_id: str):
 async def save_bot_settings(
     request: Request,
     bot_id: str,
+    shamcash_api_key: str = Form(""),
     shamcash_secret1: str = Form(""),
     shamcash_secret2: str = Form(""),
     shamcash_secret3: str = Form(""),
@@ -317,6 +318,7 @@ async def save_bot_settings(
     if not info:
         return RedirectResponse("/bots")
     info.update({
+        "shamcash_api_key": shamcash_api_key.strip(),
         "shamcash_secret1": shamcash_secret1.strip(),
         "shamcash_secret2": shamcash_secret2.strip(),
         "shamcash_secret3": shamcash_secret3.strip(),
@@ -324,6 +326,7 @@ async def save_bot_settings(
         "agent_username": agent_username.strip(),
         "agent_password": agent_password.strip(),
         "syp_rate": SETTINGS["syp_rate"],
+        "min_deposit": min_deposit,
         "max_deposit": max_deposit,
         "min_withdraw": min_withdraw,
         "max_withdraw": max_withdraw,

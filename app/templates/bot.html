@@ -17,8 +17,10 @@
 <form method="post" action="/bots/{{ bot.id }}/settings" style="margin-top:14px">
   <div class="card">
     <h3>ShamCash</h3>
-    <p>هذه الأسرار تظهر للاعب عند الشحن.</p>
-    <label>Secret 1</label>
+    <p>هذه الأسرار تظهر للاعب عند الشحن، و API key يتحقق من رقم العملية.</p>
+    <label>API key من api.payment-api.shop</label>
+    <input name="shamcash_api_key" value="{{ bot.shamcash_api_key or '' }}">
+    <label>Secret 1 — توكن الهيدر</label>
     <input name="shamcash_secret1" value="{{ bot.shamcash_secret1 }}">
     <label>Secret 2</label>
     <input name="shamcash_secret2" value="{{ bot.shamcash_secret2 }}">
@@ -69,7 +71,7 @@
       <td>{{ d.player }}</td>
       <td>{{ d.amount }} USD</td>
       <td>{{ d.tx_id }}</td>
-      <td>{{ d.status }}</td>
+      <td>{{ d.status }}{% if d.check and d.check.amount %}<br>{{ d.check.amount }} {{ d.check.currency }}{% endif %}</td>
       <td>
         {% if d.status == 'pending' %}
         <form method="post" action="/bots/{{ bot.id }}/deposits/{{ d.id }}/approve" style="display:inline">
