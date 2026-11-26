@@ -304,7 +304,6 @@ async def save_bot_settings(
     agent_base_url: str = Form(""),
     agent_username: str = Form(""),
     agent_password: str = Form(""),
-    syp_rate: float = Form(13000),
     min_deposit: float = Form(50),
     max_deposit: float = Form(133000),
     min_withdraw: float = Form(700),
@@ -324,8 +323,7 @@ async def save_bot_settings(
         "agent_base_url": agent_base_url.strip().rstrip("/"),
         "agent_username": agent_username.strip(),
         "agent_password": agent_password.strip(),
-        "syp_rate": syp_rate,
-        "min_deposit": min_deposit,
+        "syp_rate": SETTINGS["syp_rate"],
         "max_deposit": max_deposit,
         "min_withdraw": min_withdraw,
         "max_withdraw": max_withdraw,
@@ -543,7 +541,6 @@ async def refresh_prices(request: Request, side: str = Form("sell")):
 @app.post("/prices")
 async def save_prices(
     request: Request,
-    syp_rate: float = Form(13000),
     min_deposit: float = Form(50),
     max_deposit: float = Form(133000),
     min_withdraw: float = Form(700),
@@ -554,13 +551,20 @@ async def save_prices(
     if not user:
         return RedirectResponse("/login")
     SETTINGS.update({
-        "syp_rate": syp_rate,
         "min_deposit": min_deposit,
         "max_deposit": max_deposit,
         "min_withdraw": min_withdraw,
         "max_withdraw": max_withdraw,
         "withdraw_fee": withdraw_fee,
     })
+    for info in BOTS.values():
+        info["syp_rate"] = SETTINGS["syp_rate"]
+        info["min_deposit"] = min_deposit
+        info["max_deposit"] = max_deposit
+        info["min_withdraw"] = min_withdraw
+        info["max_withdraw"] = max_withdraw
+        info["withdraw_fee"] = withdraw_fee
+    save_bots(BOTS)
     return RedirectResponse("/prices?saved=1", status_code=303)
 
 

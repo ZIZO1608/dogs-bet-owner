@@ -12,7 +12,8 @@
 <form method="post" action="/prices/refresh" style="margin-bottom:14px">
   <div class="card">
     <h3>سعر السوق السوري</h3>
-    <p>كل البوتات تستخدم هذا السعر. يتحدث تلقائياً كل 5 دقائق.</p>
+    <p>نفس الـ API في كل مكان. يتحدث تلقائياً كل 5 دقائق ولا يمكن تعديله يدوياً.</p>
+    <p>المستخدم الآن: <b>{{ settings.syp_rate }}</b> ل.س لكل 1 USD</p>
     <p>بيع: <b>{{ settings.rate_sell or settings.syp_rate }}</b> · شراء: <b>{{ settings.rate_buy or '—' }}</b></p>
     <p>آخر تحديث: {{ settings.rate_updated or 'لم يتم بعد' }}</p>
     <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:12px">
@@ -23,8 +24,6 @@
 </form>
 <form method="post">
   <div class="card">
-    <label>سعر الدولار — ليرة سورية لكل 1 USD</label>
-    <input name="syp_rate" type="number" step="1" value="{{ settings.syp_rate }}">
     <div class="grid" style="margin-top:8px">
       <div>
         <label>أدنى شحن</label>
