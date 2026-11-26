@@ -345,7 +345,7 @@ async def approve_bot_deposit(request: Request, bot_id: str, deposit_id: str):
     if not info:
         return RedirectResponse("/bots")
     for row in info.get("bot_deposits") or []:
-        if row.get("id") == deposit_id and row.get("status") == "pending":
+        if row.get("id") == deposit_id and row.get("status") in ("pending", "verified"):
             row["status"] = "approved"
             players = info.get("players") or {}
             player = players.get(str(row.get("telegram_id")))
