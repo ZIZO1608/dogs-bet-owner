@@ -161,9 +161,9 @@ def test_cashier_password_is_hashed_and_persisted():
     r = c.post("/bots/new", data={"name": "B", "token": "", "cashier_user": "cash1", "cashier_pass": "longpassword1"},
                follow_redirects=False)
     assert r.status_code == 303
-    saved = (Path(_DATA) / "cashiers.json").read_text(encoding="utf-8")
+    saved = (runner.DATA / "cashiers.json").read_text(encoding="utf-8")
     assert "cash1" in saved and "longpassword1" not in saved
-    assert "longpassword1" not in (Path(_DATA) / "bots.json").read_text(encoding="utf-8")
+    assert "longpassword1" not in (runner.DATA / "bots.json").read_text(encoding="utf-8")
     c2 = _client(login=False)
     r = c2.post("/login", data={"username": "cash1", "password": "longpassword1"}, follow_redirects=False)
     assert r.status_code == 303

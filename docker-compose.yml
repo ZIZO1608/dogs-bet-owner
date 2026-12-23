@@ -10,6 +10,7 @@ services:
       OWNER_PASSWORD: ${OWNER_PASSWORD:-}
       CASHIER_PASSWORD: ${CASHIER_PASSWORD:-}
       COOKIE_SECURE: ${COOKIE_SECURE:-1}
+      PANEL_TZ: ${PANEL_TZ:-Asia/Damascus}
       SYRIAN_RATE_API_URL: ${SYRIAN_RATE_API_URL:-https://aumzkcizwfnvnncggfpq.supabase.co/functions/v1/exchange-rates}
       SYRIAN_RATE_API_KEY: ${SYRIAN_RATE_API_KEY:-}
     volumes:

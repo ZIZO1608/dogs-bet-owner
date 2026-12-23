@@ -5,12 +5,15 @@
   <div>
     <p class="kicker">للمالك فقط</p>
     <h1>ShamCash</h1>
-    <p class="sub">القيم الافتراضية العامة. كل بوت يمكن أن يكون له قيمه الخاصة من صفحته.</p>
+    <p class="sub">تُستخدم لكل بوت ليس له قيم خاصة في صفحته. إذا وضعت أسراراً في صفحة البوت فهي التي تظهر للاعبيه.</p>
   </div>
 </div>
 {% if request.query_params.get('saved') %}<div class="notice ok"><svg class="icon"><use href="#i-check"/></svg>تم حفظ الأسرار.</div>{% endif %}
 <section class="card" style="max-width:640px">
   <form method="post">
+    <label for="s-api">API key من api.payment-api.shop</label>
+    <input id="s-api" name="shamcash_api_key" type="password" autocomplete="off" value=""
+           placeholder="{{ 'محفوظ — اتركه فارغاً للإبقاء عليه' if settings.shamcash_api_key else 'غير مضبوط' }}">
     <label for="s-1">Secret 1</label><input id="s-1" name="shamcash_secret1" value="{{ settings.shamcash_secret1 }}" class="mono">
     <label for="s-2">Secret 2</label><input id="s-2" name="shamcash_secret2" value="{{ settings.shamcash_secret2 }}" class="mono">
     <label for="s-3">Secret 3</label><input id="s-3" name="shamcash_secret3" value="{{ settings.shamcash_secret3 }}" class="mono">

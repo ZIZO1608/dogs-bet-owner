@@ -334,7 +334,10 @@ td bdi { overflow-wrap: anywhere; }
 .msg .msg-reply { margin-top: 8px; padding: 8px 12px; background: var(--surface-2); border-radius: var(--radius-sm); }
 .msg-form { display: flex; gap: 8px; margin-top: 10px; }
 .msg-form input { flex: 1; min-width: 0; }
-#support { scroll-margin-top: 76px; }
+#support, #manage { scroll-margin-top: 76px; }
+.link { color: var(--brand); text-decoration: underline; }
+.danger-zone { border-color: color-mix(in srgb, var(--bad) 40%, transparent); }
+.card p b { color: var(--text); }
 
 /* Between phone and wide desktop: let IDs and names wrap so the accept/reject buttons stay on screen. */
 @media (min-width: 761px) {

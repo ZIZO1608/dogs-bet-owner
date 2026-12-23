@@ -9,6 +9,7 @@
   </div>
   <div class="top-actions"><a class="btn" href="/bots/new"><svg class="icon"><use href="#i-plus"/></svg>بوت جديد</a></div>
 </div>
+{% if request.query_params.get('deleted') %}<div class="notice ok"><svg class="icon"><use href="#i-check"/></svg>تم حذف البوت وإيقافه. بقيت نسخة من بياناته محفوظة على السيرفر.</div>{% endif %}
 {% if request.query_params.get('logo') %}<div class="notice ok"><svg class="icon"><use href="#i-check"/></svg>تم حفظ اللوجو.</div>{% endif %}
 <section class="card flush">
   <div class="table-wrap">
