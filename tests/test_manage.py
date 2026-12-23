@@ -137,3 +137,10 @@ def test_adjustments_are_listed():
     c = _client()
     c.post("/players/b1/7/adjust", data={"amount": "5", "reason": "welcome gift"})
     assert "welcome gift" in c.get("/bots/b1").text
+
+
+def test_failed_transfer_can_be_resent_from_a_phone():
+    _bot(transfers=[{"id": "t1", "deposit_id": "d1", "player": "p7", "telegram_id": 7, "account": "acc", "amount": 5, "status": "failed", "time": ""}])
+    page = _client().get("/bots/b1").text
+    # On phones an action cell without .actions is hidden, so the button must be inside one.
+    assert '<div class="actions"><form method="post" action="/bots/b1/transfers/t1/retry">' in page

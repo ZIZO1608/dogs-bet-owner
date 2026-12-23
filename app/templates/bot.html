@@ -108,7 +108,7 @@
             <form method="post" action="/bots/{{ bot.id }}/transfers/{{ t.id }}/refund"><button type="submit" class="danger sm" data-confirm="هل تأكدت أن المبلغ لم يصل على المنصة؟ سيعود {{ "{:,.2f}".format(t.amount|float) }}$ لرصيد اللاعب في البوت.">لم يصل، أرجعه</button></form>
           </div>
           {% elif t.status == 'failed' and t.direction != 'in' %}
-          <form method="post" action="/bots/{{ bot.id }}/transfers/{{ t.id }}/retry"><button type="submit" class="ghost sm" data-confirm="إرسال {{ "{:,.2f}".format(t.amount|float) }}$ من رصيد اللاعب إلى {{ t.account }}؟">إرسال مرة أخرى</button></form>
+          <div class="actions"><form method="post" action="/bots/{{ bot.id }}/transfers/{{ t.id }}/retry"><button type="submit" class="ghost sm" data-confirm="إرسال {{ "{:,.2f}".format(t.amount|float) }}$ من رصيد اللاعب إلى {{ t.account }}؟">إرسال مرة أخرى</button></form></div>
           {% endif %}
         </td>
       </tr>

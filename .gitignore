@@ -5,3 +5,6 @@ data/
 *.tmp
 .pytest_cache/
 mobile-ui/
+
+user-guide/shots/
+user-guide/.*
