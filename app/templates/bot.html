@@ -83,7 +83,7 @@
 
 {% if bot.transfers or bot.auto_transfer %}
 <section class="card flush row-gap" id="transfers">
-  <div class="card-head"><div><h2>التحويل إلى المنصة</h2><p>كل شحن مقبول يُرسل مرة واحدة فقط. «غير مؤكد» يعني أن المنصة لم تجب: افحص رصيد اللاعب هناك قبل أن تقرر.</p></div></div>
+  <div class="card-head"><div><h2>التحويل مع المنصة</h2><p>الشحن يُرسل إلى المنصة والسحب يخرج منها، مرة واحدة فقط لكل طلب. «غير مؤكد» يعني أن المنصة لم تجب: افحص رصيد اللاعب هناك قبل أن تقرر.</p></div></div>
   {% if request.query_params.get('retry_err') %}<div class="notice err" role="alert"><svg class="icon"><use href="#i-alert"/></svg>لم يُرسل: تأكد أن التحويل التلقائي يعمل، وأن رصيد اللاعب في البوت يكفي.</div>{% endif %}
   <div class="table-wrap">
     <table class="cards">
@@ -93,16 +93,21 @@
       <tr>
         <td class="primary" data-label="اللاعب"><bdi>{{ t.player }}</bdi><span class="meta">{{ t.time|when }}</span></td>
         <td data-label="حساب المنصة"><span class="mono">{{ t.account }}</span></td>
-        <td class="n" data-label="المبلغ"><b>{{ t.amount|usd }}</b></td>
-        {% set label = {'sending': ('جارٍ الإرسال', 'warn'), 'sent': ('وصل', 'ok'), 'failed': ('لم يُرسل', 'bad'), 'unclear': ('غير مؤكد', 'bad'), 'refunded': ('أُعيد للرصيد', ''), 'retried': ('أُعيد إرساله', '')}.get(t.status, (t.status, '')) %}
+        <td class="n" data-label="المبلغ"><b>{{ t.amount|usd }}</b><span class="meta">{{ 'سحب من المنصة' if t.direction == 'in' else 'شحن إلى المنصة' }}</span></td>
+        {% set label = {'sending': ('جارٍ الإرسال', 'warn'), 'sent': ('خرج' if t.direction == 'in' else 'وصل', 'ok'), 'failed': ('مرفوض' if t.direction == 'in' else 'لم يُرسل', 'bad'), 'unclear': ('غير مؤكد', 'bad'), 'refunded': ('لم يخرج' if t.direction == 'in' else 'أُعيد للرصيد', ''), 'retried': ('أُعيد إرساله', '')}.get(t.status, (t.status, '')) %}
         <td data-label="الحالة"><span class="pill {{ label[1] }}">{{ label[0] }}</span>{% if t.reason %}<span class="meta"><bdi>{{ t.reason }}</bdi></span>{% endif %}</td>
         <td class="acts" data-label="">
-          {% if t.status == 'unclear' %}
+          {% if t.status == 'unclear' and t.direction == 'in' %}
+          <div class="actions">
+            <form method="post" action="/bots/{{ bot.id }}/transfers/{{ t.id }}/arrived"><button type="submit" class="ok sm" data-confirm="هل نقص رصيد {{ t.account }} على المنصة بمقدار {{ "{:,.2f}".format(t.amount|float) }}$؟ سيُسجل طلب سحب لتدفعه.">خرج المبلغ</button></form>
+            <form method="post" action="/bots/{{ bot.id }}/transfers/{{ t.id }}/refund"><button type="submit" class="danger sm" data-confirm="هل تأكدت أن المبلغ ما زال في حساب {{ t.account }} على المنصة؟ سيُلغى الطلب.">لم يخرج</button></form>
+          </div>
+          {% elif t.status == 'unclear' %}
           <div class="actions">
             <form method="post" action="/bots/{{ bot.id }}/transfers/{{ t.id }}/arrived"><button type="submit" class="ok sm" data-confirm="هل رأيت {{ "{:,.2f}".format(t.amount|float) }}$ في حساب {{ t.account }} على المنصة؟">وصل</button></form>
             <form method="post" action="/bots/{{ bot.id }}/transfers/{{ t.id }}/refund"><button type="submit" class="danger sm" data-confirm="هل تأكدت أن المبلغ لم يصل على المنصة؟ سيعود {{ "{:,.2f}".format(t.amount|float) }}$ لرصيد اللاعب في البوت.">لم يصل، أرجعه</button></form>
           </div>
-          {% elif t.status == 'failed' %}
+          {% elif t.status == 'failed' and t.direction != 'in' %}
           <form method="post" action="/bots/{{ bot.id }}/transfers/{{ t.id }}/retry"><button type="submit" class="ghost sm" data-confirm="إرسال {{ "{:,.2f}".format(t.amount|float) }}$ من رصيد اللاعب إلى {{ t.account }}؟">إرسال مرة أخرى</button></form>
           {% endif %}
         </td>
@@ -157,9 +162,9 @@
              placeholder="{{ 'محفوظة — اتركها فارغة للإبقاء عليها' if bot.agent_password else 'غير مضبوطة' }}">
       <label class="row-gap" style="display:flex;gap:10px;align-items:center;min-height:44px">
         <input type="checkbox" name="auto_transfer" value="1" style="width:20px;height:20px;flex:none;margin:0" {{ 'checked' if bot.auto_transfer }}>
-        <span>إرسال الشحن تلقائياً إلى حساب اللاعب بعد قبولك</span></label>
+        <span>ربط الشحن والسحب بحسابات اللاعبين على المنصة</span></label>
       {% if bot.auto_transfer and not agent_ready %}<p class="err">لن يعمل حتى تكتمل بيانات Agent API.</p>{% endif %}
-      <p class="hint">الأموال التي تصل إلى المنصة لا يستطيع اللاعب سحبها من البوت.</p>
+      <p class="hint">بعد قبولك يصل الشحن إلى حساب اللاعب على المنصة، وعند السحب يخرج المبلغ منه قبل أن يصلك الطلب.</p>
       <button type="submit" class="ghost sm" form="agent-test">اختبار الاتصال المحفوظ</button>
     </section>
   </div>

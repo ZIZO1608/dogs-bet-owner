@@ -37,14 +37,14 @@ deposit, withdrawal and support message is sent to you by the bot it happened in
 - Messages are Telegram HTML. Anything a person typed must go through `texts.esc()`.
 - The player's current step is saved in `/app/data/states.json`, so a deploy doesn't lose it. Steps older than 7 days
   are dropped. Deleting the file only means players start their current step again.
-- Approving a deposit adds to the balance inside the bot. With "إرسال الشحن تلقائياً" on (bot page, Agent API), the
+- Approving a deposit adds to the balance inside the bot. With "ربط الشحن والسحب" on (bot page, Agent API), the
   money then goes to the player's platform account.
 
-## Sending deposits to the platform
+## Money to and from the platform
 
 Off by default. Needs an agent login used **only** by this bot (a second login signs the bot out), a USD wallet, and
-permission for `registerPlayer`, `getPlayersForCurrentAgent`, `getPlayerBalanceById`, `depositToPlayer` and
-`getAgentAllWallets`. "اختبار الاتصال" signs in and reads the agent's wallet without moving money.
+permission for `registerPlayer`, `getPlayersForCurrentAgent`, `getPlayerBalanceById`, `depositToPlayer`,
+`withdrawFromPlayer` and `getAgentAllWallets`. "اختبار الاتصال" signs in and reads the agent's wallet without moving money.
 
 The platform can't tell us whether an earlier transfer went through, so each one is sent once:
 
@@ -53,7 +53,10 @@ The platform can't tell us whether an earlier transfer went through, so each one
 - **unclear** - no clear answer, or the server restarted meanwhile. The owner checks the player on the platform and
   chooses "وصل" or "لم يصل". Never resend by hand before checking.
 
-Money on the platform can't be withdrawn through the bot: withdrawals only use the bot balance.
+Withdrawals work the other way round. The player picks a platform account (or the bot balance), confirms, and the bot
+takes the amount from the platform first. Only then does the owner get a normal withdrawal request to pay. If the owner
+rejects that request, the money goes to the player's **bot** balance, not back to the platform. For an unclear one the
+owner checks the platform and chooses "خرج المبلغ" or "لم يخرج". Don't pay before checking.
 
 ## Managing a bot
 

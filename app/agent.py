@@ -1,4 +1,4 @@
-"""Sending money to a player's account on the platform (Agent API documentation, 2026-01-22).
+"""Moving money between the bot and a player's account on the platform (Agent API documentation, 2026-01-22).
 
 The API has no way to look a transfer up and no protection against sending it twice. So a transfer is sent ONCE, and
 every answer is sorted into: sent, Refused (certainly nothing moved) or Unclear (a person must check the platform).
@@ -21,6 +21,10 @@ LOCK = threading.Lock()
 
 class Refused(Exception):
     """Certain: no money moved."""
+
+
+class NotEnough(Refused):
+    """The player doesn't have that much on the platform."""
 
 
 class Unclear(Exception):
@@ -97,10 +101,10 @@ def _usd_balance(info: dict, token: str, player_id: str) -> float:
     raise Refused("حساب اللاعب على المنصة ليس بالدولار")
 
 
-def send_to_player(info: dict, username: str, amount: float, note: str) -> dict:
-    """Returns {"player_id", "before"} once the platform confirms. Raises Refused or Unclear."""
+def _move(info: dict, name: str, username: str, amount: float, note: str) -> dict:
+    """Move money once. A negative amount takes it from the player."""
     with LOCK:
-        try:  # nothing here moves money, so any failure is a certain "not sent"
+        try:  # nothing here moves money, so any failure is a certain "nothing moved"
             token = _sign_in(info)
             player_id = _find_player(info, token, username)
             before = _usd_balance(info, token, player_id)
@@ -108,10 +112,12 @@ def send_to_player(info: dict, username: str, amount: float, note: str) -> dict:
             raise
         except Exception as exc:
             raise Refused(f"تعذر الاتصال بالمنصة: {exc}") from exc
+        if before + amount < 0:
+            raise NotEnough(f"رصيد الحساب على المنصة {before:.2f}$ فقط")
         body = {"amount": amount, "comment": note, "playerId": player_id,
                 "currencyCode": CURRENCY, "currency": CURRENCY, "moneyStatus": 5}
         try:
-            data = _post(info, "depositToPlayer", body, token)
+            data = _post(info, name, body, token)
         except Refused:
             raise
         except Exception as exc:  # timeout, dropped connection, server error: it may have gone through
@@ -119,6 +125,22 @@ def send_to_player(info: dict, username: str, amount: float, note: str) -> dict:
         if not isinstance(data.get("result"), dict):  # not the documented success answer
             raise Unclear(f"رد غير متوقع (رصيده قبل التحويل: {before:.2f}$)")
         return {"player_id": player_id, "before": before}
+
+
+def send_to_player(info: dict, username: str, amount: float, note: str) -> dict:
+    """Returns {"player_id", "before"} once the platform confirms. Raises Refused or Unclear."""
+    return _move(info, "depositToPlayer", username, abs(amount), note)
+
+
+def take_from_player(info: dict, username: str, amount: float, note: str) -> dict:
+    """Same answers as send_to_player. The document wants a negative amount here."""
+    return _move(info, "withdrawFromPlayer", username, -abs(amount), note)
+
+
+def player_balance(info: dict, username: str) -> float:
+    with LOCK:
+        token = _sign_in(info)
+        return _usd_balance(info, token, _find_player(info, token, username))
 
 
 def test_connection(info: dict) -> str:
