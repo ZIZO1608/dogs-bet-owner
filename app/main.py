@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timedelta
 import asyncio
 import hashlib
 import hmac
@@ -25,19 +25,23 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from app.runner import (
     DATA,
+    LOCAL_TZ,
     LOGOS,
     _money,
     apply_deposit_bonus,
+    archive_bot,
     bind,
     load_bots,
     load_deposits,
     load_offers,
     notify,
+    now_local,
     save_bots,
     save_deposits,
     save_offers,
     start_all,
     start_bot,
+    stop_bot,
     token_ok,
     tx_already_used,
 )
@@ -158,10 +162,14 @@ def num_filter(value) -> str:
 
 
 def when_filter(value) -> Markup:
-    """Our own times are "YYYY-MM-DD HH:MM"; the rate API sends ISO ("2026-01-02T03:04:05Z")."""
+    """Our own times are "YYYY-MM-DD HH:MM" in Syria time; the rate API sends ISO ("2026-01-02T03:04:05Z")."""
     text = str(value or "")
     if len(text) > 16 and text[10] == "T":
-        text = f"{text[:10]} {text[11:16]}" + (" UTC" if text.endswith("Z") else "")
+        try:
+            moment = datetime.fromisoformat(text)
+            text = (moment.astimezone(LOCAL_TZ) if moment.tzinfo else moment).strftime("%Y-%m-%d %H:%M")
+        except ValueError:
+            pass
     return Markup('<bdi dir="ltr" class="when">{}</bdi>').format(escape(text))
 
 
@@ -183,6 +191,7 @@ DEFAULT_SETTINGS = {
     "shamcash_secret1": "",
     "shamcash_secret2": "",
     "shamcash_secret3": "",
+    "shamcash_api_key": "",
 }
 SETTINGS = {**DEFAULT_SETTINGS, **_read_json(SETTINGS_FILE, {})}
 
@@ -192,7 +201,7 @@ def save_settings_file() -> None:
 
 
 BOTS = load_bots()
-bind(BOTS)
+bind(BOTS, SETTINGS)
 
 # Cashiers: {username: {"password_hash": ..., "name": ...}} — only hashes are stored.
 CASHIERS: dict[str, dict] = _read_json(CASHIERS_FILE, {})
@@ -257,6 +266,9 @@ def require_login(request: Request):
     user = get_user(request)
     if not user or not role_of(user):
         return None
+    # A password reset signs the cashier out everywhere.
+    if user in CASHIERS and request.session.get("at", 0) < CASHIERS[user].get("reset_at", 0):
+        return None
     return user
 
 
@@ -266,7 +278,7 @@ def require_owner(request: Request):
 
 
 def _today() -> str:
-    return datetime.now().strftime("%Y-%m-%d")
+    return now_local().strftime("%Y-%m-%d")
 
 
 def _usd(amount, currency: str = "USD") -> float:
@@ -276,6 +288,14 @@ def _usd(amount, currency: str = "USD") -> float:
         rate = float(SETTINGS.get("syp_rate") or 0)
         return value / rate if rate else 0.0
     return value
+
+
+def _token_in_use(token: str, except_bot: str = "") -> bool:
+    """The part before ":" is the Telegram bot itself. Two copies of one bot would steal each other's messages."""
+    number = token.strip().split(":")[0]
+    return bool(number) and any(
+        str(bot.get("token") or "").split(":")[0] == number for bot_id, bot in BOTS.items() if bot_id != except_bot
+    )
 
 
 def _limits_ok(lo_dep: float, hi_dep: float, lo_wd: float, hi_wd: float, fee: float) -> bool:
@@ -351,7 +371,7 @@ def owner_dashboard() -> dict:
     pending: list[dict] = []
     days = {}
     for i in range(6, -1, -1):
-        day = datetime.fromtimestamp(time.time() - i * 86400).strftime("%Y-%m-%d")
+        day = (now_local() - timedelta(days=i)).strftime("%Y-%m-%d")
         days[day] = 0.0
 
     per_bot = []
@@ -518,6 +538,7 @@ async def login(request: Request, username: str = Form(...), password: str = For
         _FAILS.pop(ip, None)
         request.session.clear()
         request.session["user"] = username
+        request.session["at"] = time.time()
         return RedirectResponse("/", status_code=303)
     _FAILS.setdefault(ip, []).append(time.monotonic())
     return templates.TemplateResponse("login.html", {"request": request, "error": "خطأ في البيانات"}, status_code=401)
@@ -567,6 +588,8 @@ async def create_bot(
     if token.strip() and not token_ok(token.strip()):
         return page(request, "new_bot.html", "bots", form=typed,
                     error="التوكن غير صحيح. انسخه كاملاً من @BotFather، مثل 123456:ABC-xyz")
+    if _token_in_use(token):
+        return page(request, "new_bot.html", "bots", form=typed, error="هذا التوكن مستخدم في بوت آخر.")
     if cashier_user in OWNERS or cashier_user in CASHIERS:
         return page(request, "new_bot.html", "bots", form=typed, error="اسم الكاشير مستخدم أو محجوز")
     if len(cashier_pass) < 8:
@@ -578,7 +601,7 @@ async def create_bot(
         "name": name,
         "token": token.strip(),
         "cashier_user": cashier_user,
-        "created": datetime.now().strftime("%Y-%m-%d %H:%M"),
+        "created": now_local().strftime("%Y-%m-%d %H:%M"),
         "status": "starting",
         "logo": "",
         "shamcash_secret1": shamcash_secret1.strip(),
@@ -639,7 +662,8 @@ async def bot_page(request: Request, bot_id: str):
     info.setdefault("shamcash_secret2", "")
     info.setdefault("shamcash_secret3", "")
     new_cashier = request.session.pop("new_cashier", None)
-    return page(request, "bot.html", "bots", bot=info, new_cashier=new_cashier)
+    owed = sum(float(p.get("balance") or 0) for p in (info.get("players") or {}).values())
+    return page(request, "bot.html", "bots", bot=info, new_cashier=new_cashier, settings=SETTINGS, owed=round(owed, 2))
 
 
 @app.post("/bots/{bot_id}/settings")
@@ -688,6 +712,75 @@ async def save_bot_settings(
     return RedirectResponse(f"/bots/{bot_id}?saved=1", status_code=303)
 
 
+@app.post("/bots/{bot_id}/identity")
+async def save_bot_identity(request: Request, bot_id: str, name: str = Form(""), token: str = Form("")):
+    if not require_owner(request):
+        return RedirectResponse("/")
+    info = BOTS.get(bot_id)
+    if not info:
+        return RedirectResponse("/bots")
+    name, token = name.strip()[:64], token.strip()  # 64 is Telegram's limit for a bot name
+    if token and (not token_ok(token) or _token_in_use(token, bot_id)):
+        return RedirectResponse(f"/bots/{bot_id}?token_err=1#manage", status_code=303)
+    if name:
+        info["name"] = name
+    if token:  # an empty box means "keep the current one"
+        info["token"] = token
+    await start_bot(bot_id, info)
+    save_bots(BOTS)
+    return RedirectResponse(f"/bots/{bot_id}?saved=1", status_code=303)
+
+
+@app.post("/bots/{bot_id}/restart")
+async def restart_bot(request: Request, bot_id: str):
+    if not require_owner(request):
+        return RedirectResponse("/")
+    info = BOTS.get(bot_id)
+    if not info:
+        return RedirectResponse("/bots")
+    await start_bot(bot_id, info)
+    save_bots(BOTS)
+    return RedirectResponse(f"/bots/{bot_id}?restarted=1", status_code=303)
+
+
+@app.post("/bots/{bot_id}/cashier/reset")
+async def reset_cashier(request: Request, bot_id: str):
+    if not require_owner(request):
+        return RedirectResponse("/")
+    info = BOTS.get(bot_id)
+    if not info:
+        return RedirectResponse("/bots")
+    user = info.get("cashier_user") or f"cashier_{bot_id[:4]}"
+    password = secrets.token_urlsafe(9)
+    info["cashier_user"] = user
+    CASHIERS[user] = {**CASHIERS.get(user, {"name": info.get("name", "")}),
+                      "password_hash": hash_password(password), "reset_at": time.time()}
+    _write_json(CASHIERS_FILE, CASHIERS)
+    save_bots(BOTS)
+    request.session["new_cashier"] = {"user": user, "password": password}  # shown once
+    return RedirectResponse(f"/bots/{bot_id}", status_code=303)
+
+
+@app.post("/bots/{bot_id}/delete")
+async def delete_bot(request: Request, bot_id: str, confirm_name: str = Form("")):
+    if not require_owner(request):
+        return RedirectResponse("/")
+    info = BOTS.get(bot_id)
+    if not info:
+        return RedirectResponse("/bots")
+    if confirm_name.strip() != str(info.get("name") or "").strip():
+        return RedirectResponse(f"/bots/{bot_id}?del_err=1#manage", status_code=303)
+    archive_bot(info)  # first: if this fails, nothing has been removed yet
+    BOTS.pop(bot_id, None)
+    save_bots(BOTS)
+    user = info.get("cashier_user")
+    if user in CASHIERS and not any(b.get("cashier_user") == user for b in BOTS.values()):
+        CASHIERS.pop(user)
+        _write_json(CASHIERS_FILE, CASHIERS)
+    await stop_bot(bot_id)
+    return RedirectResponse("/bots?deleted=1", status_code=303)
+
+
 def _find(rows: list, row_id: str) -> dict | None:
     return next((r for r in rows or [] if r.get("id") == row_id), None)
 
@@ -708,7 +801,7 @@ async def approve_bot_deposit(request: Request, bot_id: str, deposit_id: str, ne
         row["status"] = "approved"
         row["credited"] = _money(credit + bonus)
         row["bonus"] = bonus
-        row["approved_at"] = datetime.now().strftime("%Y-%m-%d %H:%M")
+        row["approved_at"] = now_local().strftime("%Y-%m-%d %H:%M")
         if player is not None:
             player["balance"] = _money(_money(player.get("balance")) + credit + bonus)
         save_bots(BOTS)
@@ -742,7 +835,7 @@ async def mark_withdraw_paid(request: Request, bot_id: str, withdraw_id: str, ne
     row = _find(info.get("withdraws"), withdraw_id)
     if row and row.get("status") == "pending":
         row["status"] = "paid"
-        row["decided_at"] = datetime.now().strftime("%Y-%m-%d %H:%M")
+        row["decided_at"] = now_local().strftime("%Y-%m-%d %H:%M")
         save_bots(BOTS)
         await notify(bot_id, int(row.get("telegram_id") or 0), f"تم تنفيذ السحب {row.get('net')} USD")
     return RedirectResponse(_safe_next(next, f"/bots/{bot_id}"), status_code=303)
@@ -758,7 +851,7 @@ async def reject_withdraw(request: Request, bot_id: str, withdraw_id: str, next:
     row = _find(info.get("withdraws"), withdraw_id)
     if row and row.get("status") == "pending":
         row["status"] = "rejected"
-        row["decided_at"] = datetime.now().strftime("%Y-%m-%d %H:%M")
+        row["decided_at"] = now_local().strftime("%Y-%m-%d %H:%M")
         player = (info.get("players") or {}).get(str(row.get("telegram_id")))
         if player is not None:  # give the held money back
             player["balance"] = _money(_money(player.get("balance")) + _money(row.get("amount")))
@@ -780,7 +873,7 @@ async def reply_support(request: Request, bot_id: str, message_id: str, text: st
         # Only marked as answered if Telegram really delivered it.
         if await notify(bot_id, int(row.get("telegram_id") or 0), f"رد الدعم:\n{text}"):
             row["reply"] = text
-            row["replied_at"] = datetime.now().strftime("%Y-%m-%d %H:%M")
+            row["replied_at"] = now_local().strftime("%Y-%m-%d %H:%M")
             save_bots(BOTS)
             result = "?replied=1"
         else:
@@ -828,7 +921,7 @@ async def create_offer(
         "note": note.strip(),
         "active": True,
         "created_by": user,
-        "created": datetime.now().strftime("%Y-%m-%d %H:%M"),
+        "created": now_local().strftime("%Y-%m-%d %H:%M"),
     })
     save_offers(offers)
     return RedirectResponse("/offers?saved=1", status_code=303)
@@ -904,7 +997,7 @@ async def add_deposit(
         "note": note.strip(),
         "cashier": user,
         "status": "pending",
-        "time": datetime.now().strftime("%Y-%m-%d %H:%M"),
+        "time": now_local().strftime("%Y-%m-%d %H:%M"),
     })
     save_deposits(rows)
     return RedirectResponse("/deposits?saved=1", status_code=303)
@@ -918,7 +1011,7 @@ async def approve_deposit(request: Request, deposit_id: str):
     row = _find(rows, deposit_id)
     if row and row.get("status") == "pending":
         row["status"] = "approved"
-        row["approved_at"] = datetime.now().strftime("%Y-%m-%d %H:%M")
+        row["approved_at"] = now_local().strftime("%Y-%m-%d %H:%M")
         save_deposits(rows)
         telegram_id, bot_id = row.get("telegram_id"), row.get("bot_id")
         if telegram_id and bot_id:
@@ -1028,6 +1121,7 @@ async def settings_page(request: Request):
 @app.post("/settings")
 async def save_settings(
     request: Request,
+    shamcash_api_key: str = Form(""),
     shamcash_secret1: str = Form(""),
     shamcash_secret2: str = Form(""),
     shamcash_secret3: str = Form(""),
@@ -1035,10 +1129,12 @@ async def save_settings(
     if not require_owner(request):
         return RedirectResponse("/")
     SETTINGS.update({
-        "shamcash_secret1": shamcash_secret1,
-        "shamcash_secret2": shamcash_secret2,
-        "shamcash_secret3": shamcash_secret3,
+        "shamcash_secret1": shamcash_secret1.strip(),
+        "shamcash_secret2": shamcash_secret2.strip(),
+        "shamcash_secret3": shamcash_secret3.strip(),
     })
+    if shamcash_api_key.strip():  # never sent back to the browser; empty means "keep the current one"
+        SETTINGS["shamcash_api_key"] = shamcash_api_key.strip()
     save_settings_file()
     return RedirectResponse("/settings?saved=1", status_code=303)
 
@@ -1096,7 +1192,7 @@ async def adjust_player(request: Request, bot_id: str, telegram_id: str,
         return RedirectResponse(f"{back}{sep}err=neg", status_code=303)
     player["balance"] = new_balance
     info.setdefault("adjustments", []).insert(0, {
-        "time": datetime.now().strftime("%Y-%m-%d %H:%M"),
+        "time": now_local().strftime("%Y-%m-%d %H:%M"),
         "player": player.get("username"),
         "telegram_id": telegram_id,
         "amount": _money(amount),

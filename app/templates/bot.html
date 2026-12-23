@@ -15,6 +15,10 @@
 
 {% if request.query_params.get('saved') %}<div class="notice ok"><svg class="icon"><use href="#i-check"/></svg>تم الحفظ.</div>{% endif %}
 {% if request.query_params.get('bad') %}<div class="notice err" role="alert"><svg class="icon"><use href="#i-alert"/></svg>لم يتم الحفظ: يجب أن يكون الحد الأدنى أصغر من الأعلى، والرسوم بين 0 و 100%.</div>{% endif %}
+{% if request.query_params.get('restarted') %}<div class="notice ok"><svg class="icon"><use href="#i-check"/></svg>تمت إعادة تشغيل البوت.</div>{% endif %}
+{% if request.query_params.get('token_err') %}<div class="notice err" role="alert"><svg class="icon"><use href="#i-alert"/></svg>لم يتم الحفظ: التوكن غير صحيح أو مستخدم في بوت آخر.</div>{% endif %}
+{% if request.query_params.get('del_err') %}<div class="notice err" role="alert"><svg class="icon"><use href="#i-alert"/></svg>لم يُحذف البوت: الاسم المكتوب لا يطابق اسم البوت.</div>{% endif %}
+{% if st.startswith('error') %}<div class="notice err" role="alert"><svg class="icon"><use href="#i-alert"/></svg><div>البوت متوقف. تأكد من التوكن ثم أعد التشغيل.<br><bdi dir="ltr">{{ st }}</bdi></div></div>{% endif %}
 {% if request.query_params.get('replied') %}<div class="notice ok"><svg class="icon"><use href="#i-check"/></svg>وصل الرد إلى اللاعب.</div>{% endif %}
 {% if request.query_params.get('reply_err') %}<div class="notice err" role="alert"><svg class="icon"><use href="#i-alert"/></svg>لم يصل الرد. تأكد أن البوت يعمل وأن اللاعب لم يحظره.</div>{% endif %}
 {% if new_cashier %}
@@ -100,10 +104,10 @@
 <form method="post" action="/bots/{{ bot.id }}/settings" class="row-gap">
   <div class="grid-2">
     <section class="card">
-      <div class="card-head"><div><h2>ShamCash</h2><p>الأسرار تظهر للاعب عند الشحن. الـ API key يتحقق من رقم العملية.</p></div></div>
+      <div class="card-head"><div><h2>ShamCash</h2><p>الأسرار تظهر للاعب عند الشحن. الـ API key يتحقق من رقم العملية. إذا تركتها فارغة تُستخدم القيم العامة من <a class="link" href="/settings">صفحة ShamCash</a>.</p></div></div>
       <label for="b-api">API key من api.payment-api.shop</label>
       <input id="b-api" name="shamcash_api_key" type="password" autocomplete="off" value=""
-             placeholder="{{ 'محفوظ — اتركه فارغاً للإبقاء عليه' if bot.shamcash_api_key else 'غير مضبوط' }}">
+             placeholder="{{ 'محفوظ — اتركه فارغاً للإبقاء عليه' if bot.shamcash_api_key else ('يستخدم المفتاح العام' if settings.shamcash_api_key else 'غير مضبوط') }}">
       <label for="b-s1">Secret 1 — توكن الهيدر</label><input id="b-s1" name="shamcash_secret1" value="{{ bot.shamcash_secret1 }}" class="mono">
       <label for="b-s2">Secret 2</label><input id="b-s2" name="shamcash_secret2" value="{{ bot.shamcash_secret2 }}" class="mono">
       <label for="b-s3">Secret 3</label><input id="b-s3" name="shamcash_secret3" value="{{ bot.shamcash_secret3 }}" class="mono">
@@ -154,5 +158,54 @@
       </tbody>
     </table>
   </div>
+</section>
+
+<section class="card flush row-gap">
+  <div class="card-head"><div><h2>تعديلات الرصيد</h2><p>كل تعديل يدوي من صفحة اللاعبين</p></div></div>
+  <div class="table-wrap">
+    <table class="cards">
+      <thead><tr><th>اللاعب</th><th class="n">المبلغ</th><th>السبب</th><th>الوقت</th></tr></thead>
+      <tbody>
+      {% for a in (bot.adjustments or [])[:50] %}
+      <tr>
+        <td class="primary" data-label="اللاعب"><bdi>{{ a.player }}</bdi></td>
+        <td class="n" data-label="المبلغ"><b class="{{ 'ok' if a.amount > 0 else 'err' }}">{{ a.amount|usd }}</b></td>
+        <td data-label="السبب"><bdi>{{ a.reason }}</bdi></td>
+        <td data-label="الوقت">{{ a.time|when }}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="4" data-label=""><div class="empty">لا توجد تعديلات.</div></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<div class="grid-2 row-gap" id="manage">
+  <section class="card">
+    <div class="card-head"><div><h2>الاسم والتوكن</h2><p>الحفظ يعيد تشغيل البوت. اللاعبون والأرصدة لا تتغير.</p></div></div>
+    <form method="post" action="/bots/{{ bot.id }}/identity">
+      <label for="m-name">اسم البوت</label><input id="m-name" name="name" required maxlength="64" value="{{ bot.name }}">
+      <label for="m-token">توكن جديد</label>
+      <input id="m-token" name="token" type="password" autocomplete="new-password" placeholder="{{ 'محفوظ — اتركه فارغاً للإبقاء عليه' if bot.token else 'غير مضبوط' }}">
+      <div class="form-foot row-gap"><button type="submit">حفظ وإعادة تشغيل</button></div>
+    </form>
+  </section>
+  <section class="card">
+    <div class="card-head"><div><h2>التشغيل والكاشير</h2></div></div>
+    <form method="post" action="/bots/{{ bot.id }}/restart" class="form-foot"><button type="submit" class="ghost">إعادة تشغيل البوت</button></form>
+    <p>كلمة مرور جديدة للكاشير <b><bdi>{{ bot.cashier_user or '—' }}</bdi></b>. القديمة تتوقف فوراً ويُسجَّل خروجه من كل الأجهزة.</p>
+    <form method="post" action="/bots/{{ bot.id }}/cashier/reset" class="form-foot row-gap"><button type="submit" class="ghost" data-confirm="إنشاء كلمة مرور جديدة للكاشير؟ القديمة لن تعمل بعد الآن.">كلمة مرور جديدة للكاشير</button></form>
+  </section>
+</div>
+
+<section class="card row-gap danger-zone">
+  <div class="card-head"><div><h2>حذف البوت</h2><p>يتوقف البوت ويُحذف حساب الكاشير الخاص به، ولا يمكن التراجع من اللوحة.</p></div></div>
+  {% if owed > 0 %}<div class="notice warn"><svg class="icon"><use href="#i-alert"/></svg><div>للاعبين في هذا البوت أرصدة مجموعها <b>{{ owed|usd }}</b>. ادفعها قبل الحذف.</div></div>{% endif %}
+  <form method="post" action="/bots/{{ bot.id }}/delete">
+    <label for="m-del">للتأكيد اكتب اسم البوت: <b><bdi>{{ bot.name }}</bdi></b></label>
+    <input id="m-del" name="confirm_name" required autocomplete="off">
+    <div class="form-foot row-gap"><button type="submit" class="danger" data-confirm="حذف البوت {{ bot.name }} نهائياً؟">حذف البوت</button></div>
+  </form>
 </section>
 {% endblock %}

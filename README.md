@@ -25,6 +25,15 @@ Settings (limits, fee, rate, ShamCash secrets) are saved in `/app/data/settings.
 Messages players send from the bot's "الدعم" button appear on the bot's page, and the dashboard shows a notice
 until they are answered. The owner's reply is sent to the player on Telegram.
 
+## Managing a bot
+
+At the bottom of each bot's page the owner can rename it, replace its token, restart it, give its cashier a new
+password (this signs the cashier out everywhere) and delete it. Deleted bots are kept in `/app/data/deleted_bots.json`.
+
+ShamCash secrets and API key on the ShamCash page are used by every bot that has none of its own.
+
+Times are Syria time (`Asia/Damascus`). Set `PANEL_TZ` to change that.
+
 ## Tests
 
 `pip install -r requirements.txt pytest httpx && python -m pytest -q`

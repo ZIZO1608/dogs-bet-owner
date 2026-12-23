@@ -10,7 +10,7 @@
   </div>
   <div class="top-actions hide-phone">
     <span class="rate-chip">سعر الدولار <b>{{ settings.syp_rate|num }}</b> ل.س
-      {% if settings.rate_updated %}· {{ settings.rate_updated[11:16] or settings.rate_updated }}{% endif %}</span>
+      {% if settings.rate_updated %}· {{ settings.rate_updated|when }}{% endif %}</span>
   </div>
 </div>
 

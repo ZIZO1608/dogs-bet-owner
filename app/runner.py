@@ -7,8 +7,9 @@ import secrets
 import string
 import urllib.request
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from aiogram import Bot, Dispatcher
 from aiogram.filters import CommandStart
@@ -25,12 +26,24 @@ except OSError:
 STORE = DATA / "bots.json"
 OFFERS = DATA / "offers.json"
 DEPOSITS = DATA / "deposits.json"
+DELETED = DATA / "deleted_bots.json"
 LOGOS = DATA / "logos"
 LOGOS.mkdir(parents=True, exist_ok=True)
 
 _tasks: dict[str, asyncio.Task] = {}
 _bots: dict[str, Bot] = {}
 _store: dict = {}
+_defaults: dict = {}  # the panel's general settings; ShamCash values here are used by bots without their own
+
+try:
+    LOCAL_TZ = ZoneInfo(os.getenv("PANEL_TZ") or "Asia/Damascus")
+except Exception:
+    LOCAL_TZ = timezone(timedelta(hours=3))  # Syria has been UTC+3 all year since 2022
+
+
+def now_local() -> datetime:
+    """Servers run on UTC; the owner's "today" is Syria's."""
+    return datetime.now(LOCAL_TZ)
 
 
 def token_ok(token: str) -> bool:
@@ -40,15 +53,30 @@ def token_ok(token: str) -> bool:
         return False
 
 
-def bind(bots: dict) -> None:
-    global _store
+def bind(bots: dict, defaults: dict | None = None) -> None:
+    global _store, _defaults
     _store = bots
+    if defaults is not None:
+        _defaults = defaults
+
+
+def shamcash_secrets(info: dict) -> list[str]:
+    """The bot's own secrets, or the general ones from the ShamCash page if it has none."""
+    for source in (info, _defaults):
+        found = [str(source.get(f"shamcash_secret{i}") or "").strip() for i in (1, 2, 3)]
+        if any(found):
+            return [value for value in found if value]
+    return []
+
+
+def shamcash_api_key(info: dict) -> str:
+    return str(info.get("shamcash_api_key") or _defaults.get("shamcash_api_key") or "").strip()
 
 
 def log_action(info: dict, user: str, text: str) -> None:
     info.setdefault("actions", [])
     info["actions"].insert(0, {
-        "time": datetime.now().strftime("%Y-%m-%d %H:%M"),
+        "time": now_local().strftime("%Y-%m-%d %H:%M"),
         "user": user,
         "text": text[:180],
     })
@@ -74,6 +102,20 @@ def load_bots() -> dict:
 
 def save_bots(bots: dict) -> None:
     _atomic_write(STORE, bots)
+
+
+def load_deleted() -> list:
+    if not DELETED.exists():
+        return []
+    try:
+        return json.loads(DELETED.read_text(encoding="utf-8"))
+    except json.JSONDecodeError:
+        return []
+
+
+def archive_bot(info: dict) -> None:
+    """Deleted bots are kept on disk: their balances may still be owed and their transaction IDs stay used."""
+    _atomic_write(DELETED, [{**info, "deleted_at": now_local().strftime("%Y-%m-%d %H:%M")}, *load_deleted()])
 
 
 def load_offers() -> list:
@@ -137,8 +179,7 @@ def _player(info: dict, message: Message) -> dict:
 def _shamcash_text(info: dict, amount: float) -> str:
     rate = float(info.get("syp_rate") or 0)
     syp = round(amount * rate) if rate else 0
-    secrets = [info.get("shamcash_secret1"), info.get("shamcash_secret2"), info.get("shamcash_secret3")]
-    secrets = [s for s in secrets if s]
+    secrets = shamcash_secrets(info)
     lines = [
         "شحن ShamCash",
         f"المبلغ: {amount} USD",
@@ -279,7 +320,7 @@ def _limits(info: dict) -> tuple[float, float]:
 
 
 def verify_shamcash(info: dict, transaction_id: str) -> dict:
-    api_key = (info.get("shamcash_api_key") or "").strip()
+    api_key = shamcash_api_key(info)
     if not api_key:
         return {"ok": False, "error": "ضع ShamCash API key في صفحة البوت"}
     req = urllib.request.Request(
@@ -325,7 +366,7 @@ def tx_already_used(tx_id: str) -> bool:
     key = tx_id.strip().upper()
     if not key:
         return False
-    for bot in (_store or {}).values():
+    for bot in [*(_store or {}).values(), *load_deleted()]:
         for row in bot.get("bot_deposits") or []:
             if str(row.get("tx_id", "")).strip().upper() == key and row.get("status") != "rejected":
                 return True
@@ -387,7 +428,7 @@ def hold_withdraw(info: dict, player: dict, amount: float, destination: str) -> 
         "net": _money(amount - fee),
         "destination": destination[:200],
         "status": "pending",
-        "time": datetime.now().strftime("%Y-%m-%d %H:%M"),
+        "time": now_local().strftime("%Y-%m-%d %H:%M"),
     }
     info.setdefault("withdraws", []).insert(0, row)
     return row, ""
@@ -451,10 +492,17 @@ async def _apply_brand(bot: Bot, info: dict) -> None:
             log.warning("profile photo failed: %s", err)
 
 
-async def start_bot(bot_id: str, info: dict) -> None:
-    old = _tasks.get(bot_id)
+async def stop_bot(bot_id: str) -> None:
+    """Stop polling and wait for it to end, so Telegram never sees two copies of the same bot."""
+    _bots.pop(bot_id, None)
+    old = _tasks.pop(bot_id, None)
     if old and not old.done():
         old.cancel()
+        await asyncio.wait({old}, timeout=10)
+
+
+async def start_bot(bot_id: str, info: dict) -> None:
+    await stop_bot(bot_id)
     token = info.get("token")
     if not token or ":" not in token:
         info["status"] = "missing token"
@@ -571,7 +619,7 @@ async def start_bot(bot_id: str, info: dict) -> None:
                 "status": status,
                 "reason": reason,
                 "check": check,
-                "time": datetime.now().strftime("%Y-%m-%d %H:%M"),
+                "time": now_local().strftime("%Y-%m-%d %H:%M"),
             }
             info["bot_deposits"].insert(0, row)
             save_bots(_store)
@@ -641,7 +689,7 @@ async def start_bot(bot_id: str, info: dict) -> None:
                 "player": player["username"],
                 "telegram_id": player["telegram_id"],
                 "text": text,
-                "time": datetime.now().strftime("%Y-%m-%d %H:%M"),
+                "time": now_local().strftime("%Y-%m-%d %H:%M"),
             })
             save_bots(_store)
             _states.pop((bot_id, message.chat.id), None)
