@@ -15,6 +15,9 @@
 </div>
 
 {% if is_owner %}
+{% for b in d.per_bot if b.unclear %}
+<a class="notice warn" href="/bots/{{ b.bot.id }}#transfers"><svg class="icon"><use href="#i-alert"/></svg><span>تحويلات غير مؤكدة إلى المنصة (<b>{{ b.unclear }}</b>) في <bdi>{{ b.bot.name }}</bdi>. افحصها.</span></a>
+{% endfor %}
 {% for b in d.per_bot if b.support %}
 <a class="notice info" href="/bots/{{ b.bot.id }}#support"><svg class="icon"><use href="#i-chat"/></svg><span>رسائل دعم بانتظار الرد (<b>{{ b.support }}</b>) في <bdi>{{ b.bot.name }}</bdi></span></a>
 {% endfor %}

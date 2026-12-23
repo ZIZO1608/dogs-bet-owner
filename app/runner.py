@@ -18,7 +18,7 @@ from aiogram.client.default import DefaultBotProperties
 from aiogram.types import ErrorEvent, FSInputFile, KeyboardButton, Message, ReplyKeyboardMarkup
 from aiogram.utils.token import TokenValidationError, validate_token
 
-from app import texts
+from app import agent, texts
 
 log = logging.getLogger("dogs.runner")
 DATA = Path(os.getenv("DATA_DIR", "/app/data"))
@@ -238,7 +238,7 @@ def make_site_password() -> str:
     return "".join(chars)
 
 
-def _register_on_platform(info: dict, username: str, password: str) -> tuple[bool | None, str]:
+def _register_unlocked(info: dict, username: str, password: str) -> tuple[bool | None, str]:
     """Returns (ok, message). ok=None means Agent API isn't set up, so the account is local only."""
     base = (info.get("agent_base_url") or "").rstrip("/")
     agent_user = info.get("agent_username") or ""
@@ -291,6 +291,12 @@ def _register_on_platform(info: dict, username: str, password: str) -> tuple[boo
     except Exception:
         log.warning("registerPlayer failed", exc_info=True)
         return False, "تعذر الاتصال بالمنصة. حاول لاحقاً."
+
+
+def _register_on_platform(info: dict, username: str, password: str) -> tuple[bool | None, str]:
+    """registerPlayer signs in, which would kill the token of a transfer in progress: wait for it."""
+    with agent.LOCK:
+        return _register_unlocked(info, username, password)
 
 
 def username_taken(info: dict, username: str) -> bool:
@@ -497,6 +503,82 @@ def hold_withdraw(info: dict, player: dict, amount: float, destination: str) -> 
     return row, ""
 
 
+# ── Approved deposits → the player's account on the platform ──────────────────
+#
+# transfer["status"]: sending → sent
+#                             → failed   nothing moved, the money is back in the bot balance
+#                             → unclear  the owner checks the platform: "sent" or "refunded"
+# "retried" = a failed one the owner sent again (as a new transfer). Nothing is ever sent again by itself.
+
+
+def site_accounts(player: dict) -> list[str]:
+    """Accounts that exist on the platform (on_site=False ones were only saved in the bot)."""
+    return [a["username"] for a in player.get("accounts") or [] if a.get("username") and a.get("on_site") is not False]
+
+
+def auto_transfer_on(info: dict) -> bool:
+    return bool(info.get("auto_transfer")) and agent.configured(info)
+
+
+def begin_transfer(info: dict, player: dict | None, amount: float, account: str | None, deposit_id: str) -> dict | None:
+    """Take the money out of the bot balance and record the transfer. The caller saves bots.json BEFORE sending,
+    so a crash can never lose track of money. None = nothing to send, the money stays in the bot balance."""
+    accounts = site_accounts(player) if player else []
+    if account not in accounts:
+        account = accounts[0] if len(accounts) == 1 else None
+    amount = _money(amount)
+    if not account or not auto_transfer_on(info) or amount <= 0 or _money(player.get("balance")) < amount:
+        return None
+    player["balance"] = _money(_money(player.get("balance")) - amount)
+    transfer = {
+        "id": uuid.uuid4().hex[:8],
+        "deposit_id": deposit_id,
+        "player": player["username"],
+        "telegram_id": player["telegram_id"],
+        "account": account,
+        "amount": amount,
+        "status": "sending",
+        "time": now_local().strftime("%Y-%m-%d %H:%M"),
+    }
+    info.setdefault("transfers", []).insert(0, transfer)
+    return transfer
+
+
+def refund_transfer(info: dict, transfer: dict, status: str) -> None:
+    player = (info.get("players") or {}).get(str(transfer["telegram_id"]))
+    if player is not None:
+        player["balance"] = _money(_money(player.get("balance")) + transfer["amount"])
+    transfer["status"] = status
+
+
+async def run_transfer(bot_id: str, info: dict, transfer: dict) -> None:
+    """Send it once, save what happened, and tell the owner if something needs them."""
+    try:
+        await asyncio.to_thread(agent.send_to_player, info, transfer["account"], transfer["amount"],
+                                f"bot {transfer['id']}")
+        transfer["status"] = "sent"
+    except agent.Refused as exc:
+        transfer["reason"] = str(exc)
+        refund_transfer(info, transfer, "failed")
+    except Exception as exc:
+        transfer.update(status="unclear", reason=str(exc))
+    save_bots(_store)
+    if transfer["status"] != "sent":
+        log.warning("transfer %s is %s: %s", transfer["id"], transfer["status"], transfer.get("reason"))
+        await notify_owner(bot_id, texts.owner_transfer(transfer))
+
+
+async def close_interrupted_transfers(interrupted: list[dict]) -> None:
+    """After a restart nobody knows how a transfer that was being sent ended."""
+    for transfer in interrupted:
+        transfer.update(status="unclear", reason="توقف الخادم أثناء التحويل")
+    if interrupted:
+        save_bots(_store)
+    for transfer in interrupted:
+        bot_id = next((b for b, info in _store.items() if transfer in (info.get("transfers") or [])), "")
+        await notify_owner(bot_id, texts.owner_transfer(transfer))
+
+
 async def notify(bot_id: str, telegram_id: int, text: str) -> bool:
     """text is Telegram HTML: build it with app.texts, which escapes what people typed."""
     bot = _bots.get(bot_id)
@@ -582,14 +664,23 @@ class Chat:
     def balance(self) -> float:
         return _money(self.player.get("balance"))
 
+    def keyboard(self) -> ReplyKeyboardMarkup:
+        """The buttons of the current step."""
+        step = self.state.get("step")
+        if step == "withdraw_confirm":
+            return confirm_kb()
+        if step == "deposit_account":
+            return _keyboard(*([name] for name in site_accounts(self.player)[-30:]), ["❌ إلغاء"])
+        return cancel_kb()
+
     async def ask(self, text: str, step: str, **data) -> None:
         """Move to a step and show its question with a cancel button."""
         set_state(self.bot_id, self.user_id, step, **data)
-        await self.message.answer(text, reply_markup=confirm_kb() if step == "withdraw_confirm" else cancel_kb())
+        await self.message.answer(text, reply_markup=self.keyboard())
 
     async def retry(self, text: str) -> None:
         """Wrong input: stay on the same step."""
-        await self.message.answer(text, reply_markup=confirm_kb() if self.state.get("step") == "withdraw_confirm" else cancel_kb())
+        await self.message.answer(text, reply_markup=self.keyboard())
 
     def end(self) -> None:
         set_state(self.bot_id, self.user_id, None)
@@ -631,7 +722,8 @@ def player_history(info: dict, telegram_id: int, limit: int = 10) -> list[tuple[
 
 async def show_history(chat: Chat) -> None:
     rows = player_history(chat.info, chat.user_id)
-    await chat.done(texts.history(rows) if rows else texts.NO_HISTORY)
+    transfers = {t.get("deposit_id"): t for t in reversed(chat.info.get("transfers") or [])}  # newest one wins
+    await chat.done(texts.history(rows, transfers) if rows else texts.NO_HISTORY)
 
 
 async def start_account(chat: Chat) -> None:
@@ -639,7 +731,21 @@ async def start_account(chat: Chat) -> None:
 
 
 async def start_deposit(chat: Chat) -> None:
-    await chat.ask(texts.ask_deposit(*_limits(chat.info)), "deposit_amount")
+    account = None
+    if auto_transfer_on(chat.info):
+        accounts = site_accounts(chat.player)
+        if not accounts:
+            await chat.done(texts.ACCOUNT_FIRST)
+            return
+        if len(accounts) > 1:
+            await chat.ask(texts.ASK_ACCOUNT, "deposit_account")
+            return
+        account = accounts[0]
+    await ask_deposit_amount(chat, account)
+
+
+async def ask_deposit_amount(chat: Chat, account: str | None) -> None:
+    await chat.ask(texts.ask_deposit(*_limits(chat.info), account), "deposit_amount", account=account)
 
 
 async def start_withdraw(chat: Chat) -> None:
@@ -688,6 +794,13 @@ async def step_account_user(chat: Chat) -> None:
     await chat.done(texts.account_created(account, note))
 
 
+async def step_deposit_account(chat: Chat) -> None:
+    if chat.text not in site_accounts(chat.player):
+        await chat.retry(texts.PICK_ACCOUNT)
+        return
+    await ask_deposit_amount(chat, chat.text)
+
+
 async def step_deposit_amount(chat: Chat) -> None:
     amount = parse_amount(chat.text)
     if amount is None:
@@ -697,7 +810,8 @@ async def step_deposit_amount(chat: Chat) -> None:
     if amount <= 0 or amount < lo or amount > hi:
         await chat.retry(texts.out_of_limits(lo, hi))
         return
-    await chat.ask(texts.pay_shamcash(chat.info, amount, shamcash_secrets(chat.info)), "deposit_tx", amount=amount)
+    await chat.ask(texts.pay_shamcash(chat.info, amount, shamcash_secrets(chat.info)), "deposit_tx",
+                   amount=amount, account=chat.state.get("account"))
 
 
 async def step_deposit_tx(chat: Chat) -> None:
@@ -726,6 +840,7 @@ async def step_deposit_tx(chat: Chat) -> None:
         "amount": typed,
         "credit_usd": credit,
         "tx_id": tx_id,
+        "site_account": state.get("account"),
         "status": status,
         "reason": reason,
         "check": check,
@@ -811,7 +926,7 @@ async def step_support(chat: Chat) -> None:
 
 
 STEPS = {
-    "account_user": step_account_user, "deposit_amount": step_deposit_amount, "deposit_tx": step_deposit_tx,
+    "account_user": step_account_user, "deposit_account": step_deposit_account, "deposit_amount": step_deposit_amount, "deposit_tx": step_deposit_tx,
     "withdraw_amount": step_withdraw_amount, "withdraw_dest": step_withdraw_dest,
     "withdraw_confirm": step_withdraw_confirm, "coupon": step_coupon, "support": step_support,
 }
