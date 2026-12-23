@@ -21,4 +21,19 @@
     <div class="form-foot row-gap"><button type="submit">حفظ</button></div>
   </form>
 </section>
+
+<section class="card row-gap" id="owner" style="max-width:640px">
+  <div class="card-head"><div><h2>تنبيهات تيليجرام</h2><p>تصلك رسالة من البوت عند كل شحن أو سحب أو رسالة دعم.</p></div></div>
+  {% set o = request.query_params.get('owner') %}
+  {% if o == 'ok' %}<div class="notice ok"><svg class="icon"><use href="#i-check"/></svg>تم الحفظ، ووصلتك رسالة تجربة على تيليجرام.</div>
+  {% elif o == 'missed' %}<div class="notice warn" role="alert"><svg class="icon"><use href="#i-alert"/></svg><div>تم الحفظ، لكن رسالة التجربة لم تصل من كل البوتات. افتح كل بوت من حسابك، اضغط Start، ثم احفظ مرة أخرى.</div></div>
+  {% elif o == 'off' %}<div class="notice ok"><svg class="icon"><use href="#i-check"/></svg>تم إيقاف التنبيهات.</div>
+  {% elif o == 'bad' %}<div class="notice err" role="alert"><svg class="icon"><use href="#i-alert"/></svg>لم يتم الحفظ: المعرّف أرقام فقط، وليس اسم المستخدم.</div>{% endif %}
+  <form method="post" action="/settings/owner">
+    <label for="s-owner">Telegram ID الخاص بك</label>
+    <input id="s-owner" name="owner_telegram_id" value="{{ settings.owner_telegram_id }}" inputmode="numeric" autocomplete="off" class="mono" placeholder="123456789">
+    <p class="hint">أرسل أي رسالة إلى @userinfobot لتعرف رقمك، ثم افتح البوت الخاص بك واضغط Start. اتركه فارغاً لإيقاف التنبيهات.</p>
+    <div class="form-foot row-gap"><button type="submit">حفظ وإرسال تجربة</button></div>
+  </form>
+</section>
 {% endblock %}

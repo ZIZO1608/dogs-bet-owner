@@ -1,0 +1,264 @@
+"""Everything the bot says, in one place. Messages are Telegram HTML, so every value from outside goes through esc()."""
+
+from html import escape
+
+DEPOSIT_STATUS = {"approved": "✅ مقبول", "rejected": "❌ مرفوض"}  # anything else is still being reviewed
+WITHDRAW_STATUS = {"paid": "✅ تم الدفع", "rejected": "❌ مرفوض وأُعيد المبلغ"}
+
+BANNED = "⛔️ حسابك موقوف. تواصل مع الدعم."
+CANCELLED = "👌 تم الإلغاء. اختر من القائمة."
+NOTHING_TO_CANCEL = "لا يوجد شيء لإلغائه. اختر من القائمة 👇"
+NOTHING_TO_CONFIRM = "لا يوجد طلب بانتظار التأكيد. راجع «سجل عملياتي»."
+UNKNOWN = "🤔 لم أفهم رسالتك. اختر من القائمة 👇"
+ERROR = "😕 حدث خطأ غير متوقع. راجع «سجل عملياتي» قبل أن تعيد المحاولة."
+
+ASK_USERNAME = (
+    "👤 <b>إنشاء حساب جديد</b>\n\nأرسل اسم المستخدم الذي تريده:\n"
+    "• حروف إنجليزية وأرقام و _ فقط\n• من 3 إلى 20 حرفاً\n\nمثال: <code>dog_123</code>"
+)
+BAD_USERNAME = "⚠️ الاسم غير مناسب. استخدم حروفاً إنجليزية وأرقاماً و _ فقط، من 3 إلى 20 حرفاً."
+USERNAME_TAKEN = "⚠️ هذا الاسم مستخدم. أرسل اسماً آخر."
+CREATING = "⏳ جارٍ إنشاء حسابك…"
+NO_ACCOUNTS = "📭 لا توجد لديك حسابات بعد. اضغط «إنشاء حساب»."
+
+BAD_AMOUNT = "⚠️ أرسل المبلغ بالدولار كرقم فقط، مثل <code>50</code> أو <code>12.5</code>"
+BAD_TX = "⚠️ رقم العملية غير صحيح. انسخه من ShamCash وأرسله وحده بدون أي كلام."
+TX_USED = "⚠️ رقم العملية هذا مستخدم من قبل. تأكد منه وأرسله مرة أخرى، أو اضغط إلغاء."
+CHECKING = "⏳ جارٍ التحقق من العملية…"
+
+ASK_DESTINATION = "🏦 أرسل رقم حساب ShamCash الذي تريد استلام المبلغ عليه."
+BAD_DESTINATION = "⚠️ رقم الحساب غير صحيح. أرسله مرة أخرى."
+PRESS_CONFIRM = "اضغط «تأكيد» لإرسال طلب السحب، أو «إلغاء» للتراجع."
+
+ASK_COUPON = "🎁 أرسل كود الكوبون."
+ASK_SUPPORT = "💬 اكتب رسالتك في رسالة واحدة، وسيصلك الرد هنا."
+SUPPORT_SENT = "✅ وصلت رسالتك للدعم. سنرد عليك هنا."
+NO_HISTORY = "📭 لا توجد عمليات بعد."
+
+MEDIA = {
+    "photo": "🖼 وصلتني صورة", "sticker": "😄 ملصق جميل", "video": "🎬 وصلني فيديو", "animation": "🎬 وصلتني صورة متحركة",
+    "voice": "🎤 وصلتني رسالة صوتية", "audio": "🎵 وصلني ملف صوتي", "video_note": "🎬 وصلني فيديو",
+    "document": "📎 وصلني ملف", "location": "📍 وصلني موقع", "contact": "👤 وصلتني جهة اتصال",
+}
+# What to send instead of a picture or sticker, for each step.
+NEEDED = {
+    "account_user": "أرسل اسم المستخدم كتابةً.",
+    "deposit_amount": "أرسل المبلغ كرقم، مثل <code>50</code>",
+    "deposit_tx": "لا أستطيع قراءة الإيصال من صورة. انسخ رقم العملية وأرسله كتابةً.",
+    "withdraw_amount": "أرسل المبلغ كرقم، مثل <code>50</code>",
+    "withdraw_dest": "أرسل رقم حساب ShamCash كتابةً.",
+    "withdraw_confirm": PRESS_CONFIRM,
+    "coupon": "أرسل كود الكوبون كتابةً.",
+    "support": "اكتب مشكلتك كتابةً، فالصور لا تصل للدعم.",
+}
+
+
+def esc(value) -> str:
+    return escape(str(value if value is not None else ""), quote=False)
+
+
+def num(value) -> str:
+    """1250.0 → 1,250 · 40.5 → 40.50"""
+    number = float(value or 0)
+    return f"{number:,.0f}" if number == int(number) else f"{number:,.2f}"
+
+
+def usd(value) -> str:
+    return f"{num(value)}$"
+
+
+def ltr(value) -> str:
+    """Keeps dates in the right order inside Arabic text."""
+    return f"\u2066{esc(value)}\u2069"
+
+
+def limits(lo: float, hi: float) -> str:
+    return f"من {usd(lo)} إلى {usd(hi)}" if hi < 10**9 else f"{usd(lo)} على الأقل"
+
+
+def media(kind: str, step: str | None) -> str:
+    return f"{MEDIA.get(kind, '📩 وصلتني رسالتك')}، لكنني أفهم الرسائل المكتوبة فقط.\n\n" + (
+        NEEDED.get(step or "") or "اختر من القائمة 👇"
+    )
+
+
+def _rate(info: dict) -> str:
+    return f"💱 سعر الدولار: <b>{num(info['syp_rate'])}</b> ل.س" if info.get("syp_rate") else ""
+
+
+def welcome(info: dict) -> str:
+    parts = [f"🐶 أهلاً بك في <b>{esc(info.get('name'))}</b>!", _rate(info), "اختر ما تريد من القائمة 👇"]
+    return "\n\n".join(part for part in parts if part)
+
+
+def balance(info: dict, player: dict) -> str:
+    lines = [f"💰 رصيدك في البوت: <b>{usd(player.get('balance'))}</b>"]
+    if player.get("deposit_bonus"):
+        lines.append(f"🎁 بونص شحنتك القادمة: <b>{num(player['deposit_bonus'].get('percent'))}%</b>")
+    return "\n".join([*lines, _rate(info)]).strip()
+
+
+# ── accounts ──────────────────────────────────────────────────────────────────
+
+
+def _credentials(account: dict) -> str:
+    return f"👤 <code>{esc(account.get('username'))}</code>\n🔑 <code>{esc(account.get('password'))}</code>"
+
+
+def account_created(account: dict, note: str) -> str:
+    return f"🎉 <b>تم إنشاء حسابك</b>\n\n{_credentials(account)}\n\n{esc(note)}\nاضغط على الاسم أو كلمة المرور للنسخ."
+
+
+def account_failed(note: str) -> str:
+    return f"😕 <b>لم يتم إنشاء الحساب</b>\n{esc(note)}"
+
+
+def accounts(rows: list[dict]) -> str:
+    return "📂 <b>حساباتك</b>\n\n" + "\n\n".join(_credentials(row) for row in rows[-30:])
+
+
+# ── deposits ──────────────────────────────────────────────────────────────────
+
+
+def ask_deposit(lo: float, hi: float) -> str:
+    return f"💳 <b>شحن ShamCash</b>\n\nأرسل مبلغ الشحن بالدولار.\nالحدود: {limits(lo, hi)}"
+
+
+def out_of_limits(lo: float, hi: float) -> str:
+    return f"⚠️ المبلغ خارج الحدود. المسموح {limits(lo, hi)}."
+
+
+def pay_shamcash(info: dict, amount: float, targets: list[str]) -> str:
+    rate = float(info.get("syp_rate") or 0)
+    lines = ["💳 <b>شحن ShamCash</b>", "", f"💵 المبلغ: <b>{usd(amount)}</b>"]
+    if rate:
+        lines += [f"💱 سعر الدولار: {num(rate)} ل.س", f"👉 ادفع: <b>{num(round(amount * rate))}</b> ل.س تقريباً"]
+    if targets:
+        lines += ["", "1️⃣ ادفع إلى واحد من هذه (اضغط للنسخ):", *(f"<code>{esc(t)}</code>" for t in targets)]
+    else:
+        lines += ["", "1️⃣ حساب الدفع غير مضاف بعد. اطلبه من «الدعم» قبل أن تدفع."]
+    return "\n".join([*lines, "", "2️⃣ بعد الدفع أرسل <b>رقم العملية</b> هنا."])
+
+
+def deposit_saved(row: dict) -> str:
+    head = f"رقم الطلب: <code>{row['id']}</code>\n"
+    if row["status"] == "verified":
+        check = row["check"]
+        paid = f"{num(check.get('amount'))} {esc(check.get('currency'))}"
+        return f"✅ <b>تم التحقق من العملية</b>\n\n{head}المدفوع: {paid}\n\n⏳ بانتظار موافقة الإدارة، وسيصلك إشعار."
+    if row["status"] == "mismatch":
+        return (f"⚠️ <b>المبلغ المحوّل أقل من المطلوب</b>\n\n{head}طلبت: {usd(row['amount'])}\n"
+                f"وصل تقريباً: {usd(row['credit_usd'])}\n\n⏳ ستراجع الإدارة الطلب، وسيصلك إشعار.")
+    return f"📝 <b>تم حفظ طلب الشحن</b>\n\n{head}المبلغ: {usd(row['amount'])}\n\n⏳ ستراجعه الإدارة، وسيصلك إشعار."
+
+
+def deposit_approved(credit: float, bonus: float, new_balance: float | None) -> str:
+    lines = ["✅ <b>تم قبول الشحن</b>", "", f"💵 المبلغ: <b>{usd(credit)}</b>"]
+    if bonus:
+        lines.append(f"🎁 بونص: <b>{usd(bonus)}</b>")
+    if new_balance is not None:
+        lines.append(f"💰 رصيدك في البوت: <b>{usd(new_balance)}</b>")
+    return "\n".join(lines)
+
+
+def deposit_rejected(row: dict) -> str:
+    return (f"❌ <b>تم رفض طلب الشحن</b>\n\nالمبلغ: {usd(row.get('amount'))}\n"
+            f"رقم العملية: <code>{esc(row.get('tx_id'))}</code>\n\nإذا كان هناك خطأ، تواصل مع «الدعم».")
+
+
+# ── withdrawals ───────────────────────────────────────────────────────────────
+
+
+def _fee(info: dict) -> str:
+    return f"{num(info.get('withdraw_fee'))}%"
+
+
+def withdraw_intro(info: dict, current: float, lo: float, hi: float, enough: bool) -> str:
+    end = "أرسل مبلغ السحب بالدولار." if enough else "⚠️ رصيدك لا يكفي للسحب الآن."
+    return (f"💸 <b>سحب</b>\n\n💰 رصيدك: <b>{usd(current)}</b>\n📏 الحدود: {limits(lo, hi)}\n"
+            f"🧾 الرسوم: {_fee(info)}\n\n{end}")
+
+
+def low_balance(current: float) -> str:
+    return f"⚠️ رصيدك غير كافٍ. رصيدك: {usd(current)}"
+
+
+def confirm_withdraw(info: dict, current: float, amount: float, fee: float, net: float, dest: str, lo: float, hi: float) -> str:
+    return (f"🔎 <b>راجع طلب السحب</b>\n\n💰 رصيدك: {usd(current)}\n📏 الحدود: {limits(lo, hi)}\n\n"
+            f"💵 المبلغ: {usd(amount)}\n🧾 الرسوم ({_fee(info)}): {usd(fee)}\n📬 يصلك: <b>{usd(net)}</b>\n"
+            f"🏦 إلى: <code>{esc(dest)}</code>\n\nتأكد من رقم الحساب ثم اضغط «تأكيد».")
+
+
+def withdraw_changed() -> str:
+    return "ℹ️ تغيّرت الرسوم أثناء طلبك. راجع المبالغ الجديدة:"
+
+
+def withdraw_saved(row: dict, new_balance: float) -> str:
+    return (f"✅ <b>تم تسجيل طلب السحب</b>\n\nرقم الطلب: <code>{row['id']}</code>\n📬 يصلك: <b>{usd(row['net'])}</b>\n"
+            f"💰 رصيدك الآن: {usd(new_balance)}\n\n⏳ سيصلك إشعار عند الدفع.")
+
+
+def withdraw_paid(row: dict) -> str:
+    return (f"✅ <b>تم دفع السحب</b>\n\n📬 المبلغ: <b>{usd(row.get('net'))}</b>\n"
+            f"🏦 إلى: <code>{esc(row.get('destination'))}</code>")
+
+
+def withdraw_rejected(row: dict, new_balance: float | None) -> str:
+    text = f"❌ <b>تم رفض السحب</b>\n\nأُعيد {usd(row.get('amount'))} إلى رصيدك."
+    return text + (f"\n💰 رصيدك الآن: <b>{usd(new_balance)}</b>" if new_balance is not None else "")
+
+
+# ── history, support, adjustments ─────────────────────────────────────────────
+
+
+def history(rows: list[tuple[str, dict]]) -> str:
+    """rows: ("deposit" | "withdraw", row), newest first."""
+    blocks = []
+    for kind, row in rows:
+        if kind == "deposit":
+            status = DEPOSIT_STATUS.get(row.get("status"), "⏳ قيد المراجعة")
+            amount = row.get("credited") if row.get("status") == "approved" else row.get("amount")
+            blocks.append(f"⬇️ شحن <b>{usd(row.get('amount') if amount is None else amount)}</b> · {status}\n{ltr(row.get('time'))}")
+        else:
+            status = WITHDRAW_STATUS.get(row.get("status"), "⏳ قيد التنفيذ")
+            blocks.append(f"⬆️ سحب <b>{usd(row.get('amount'))}</b> (يصلك {usd(row.get('net'))}) · {status}\n{ltr(row.get('time'))}")
+    return f"📜 <b>آخر {len(rows)} عمليات</b>\n\n" + "\n\n".join(blocks)
+
+
+def support_reply(text: str) -> str:
+    return f"💬 <b>رد الدعم</b>\n\n{esc(text)}"
+
+
+def balance_adjusted(amount: float, new_balance: float) -> str:
+    sign = "➕" if amount > 0 else "➖"
+    return f"ℹ️ <b>تم تعديل رصيدك</b>\n\n{sign} {usd(abs(amount))}\n💰 رصيدك الآن: <b>{usd(new_balance)}</b>"
+
+
+# ── messages to the owner ─────────────────────────────────────────────────────
+
+
+def _who(player: dict) -> str:
+    user_id, username = player["telegram_id"], str(player.get("username") or "")
+    handle = f" @{esc(username)}" if username and username != str(user_id) else ""
+    return f"👤 {esc(player.get('name') or user_id)}{handle} · <code>{user_id}</code>"
+
+
+def owner_deposit(player: dict, row: dict) -> str:
+    check = {"verified": "✅ تم التحقق من ShamCash", "mismatch": f"⚠️ {esc(row.get('reason'))}"}.get(
+        row["status"], f"⚠️ لم يتم التحقق، افحصها بنفسك: {esc(str(row.get('reason'))[:200])}")
+    return (f"🔔 <b>طلب شحن جديد</b>\n\n{_who(player)}\n💵 المبلغ: {usd(row['amount'])}\n➕ سيُضاف: <b>{usd(row['credit_usd'])}</b>\n"
+            f"🧾 رقم العملية: <code>{esc(row['tx_id'])}</code>\n{check}\n\nوافق أو ارفض من لوحة التحكم.")
+
+
+def owner_withdraw(player: dict, row: dict) -> str:
+    return (f"🔔 <b>طلب سحب جديد</b>\n\n{_who(player)}\n📬 ادفع له: <b>{usd(row['net'])}</b>\n"
+            f"💵 المبلغ {usd(row['amount'])} · الرسوم {usd(row['fee'])}\n🏦 إلى: <code>{esc(row['destination'])}</code>\n\n"
+            "بعد الدفع اضغط «تم الدفع» في لوحة التحكم.")
+
+
+def owner_support(player: dict, text: str) -> str:
+    return f"💬 <b>رسالة دعم جديدة</b>\n\n{_who(player)}\n\n{esc(text[:3000])}\n\nالرد من صفحة البوت في لوحة التحكم."
+
+
+def owner_test(bot_name: str) -> str:
+    return f"✅ ستصلك هنا تنبيهات بوت <b>{esc(bot_name)}</b>: الشحن والسحب والدعم."

@@ -5,6 +5,7 @@ from datetime import timedelta
 
 import pytest
 
+from app import texts
 from tests.test_panel import _bot, _client, clean_state, main, runner  # noqa: F401  (fixture)
 
 TOKEN = "123456:ABC-def"
@@ -100,7 +101,7 @@ def test_cashier_cannot_manage_bots(fake_bots):
 def test_general_shamcash_values_are_a_fallback():
     c = _client()
     c.post("/settings", data={"shamcash_secret1": "GENERAL", "shamcash_api_key": "KEY-general"})
-    assert runner.shamcash_secrets({}) == ["GENERAL"] and "GENERAL" in runner._shamcash_text({}, 5)
+    assert runner.shamcash_secrets({}) == ["GENERAL"] and "GENERAL" in texts.pay_shamcash({}, 5, runner.shamcash_secrets({}))
     assert runner.shamcash_secrets({"shamcash_secret2": "OWN"}) == ["OWN"]
     assert runner.shamcash_api_key({}) == "KEY-general" and runner.shamcash_api_key({"shamcash_api_key": "own"}) == "own"
     assert "KEY-general" not in c.get("/settings").text

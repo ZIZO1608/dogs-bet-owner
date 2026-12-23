@@ -5,16 +5,20 @@ import os
 import re
 import secrets
 import string
+import time
+import unicodedata
 import urllib.request
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from aiogram import Bot, Dispatcher
-from aiogram.filters import CommandStart
-from aiogram.types import FSInputFile, KeyboardButton, Message, ReplyKeyboardMarkup
+from aiogram import Bot, Dispatcher, F
+from aiogram.client.default import DefaultBotProperties
+from aiogram.types import ErrorEvent, FSInputFile, KeyboardButton, Message, ReplyKeyboardMarkup
 from aiogram.utils.token import TokenValidationError, validate_token
+
+from app import texts
 
 log = logging.getLogger("dogs.runner")
 DATA = Path(os.getenv("DATA_DIR", "/app/data"))
@@ -27,6 +31,7 @@ STORE = DATA / "bots.json"
 OFFERS = DATA / "offers.json"
 DEPOSITS = DATA / "deposits.json"
 DELETED = DATA / "deleted_bots.json"
+STATES = DATA / "states.json"
 LOGOS = DATA / "logos"
 LOGOS.mkdir(parents=True, exist_ok=True)
 
@@ -144,21 +149,64 @@ def save_deposits(rows: list) -> None:
     _atomic_write(DEPOSITS, rows)
 
 
+def _keyboard(*rows: list[str]) -> ReplyKeyboardMarkup:
+    return ReplyKeyboardMarkup(keyboard=[[KeyboardButton(text=t) for t in row] for row in rows], resize_keyboard=True)
+
+
 def menu() -> ReplyKeyboardMarkup:
-    return ReplyKeyboardMarkup(
-        keyboard=[
-            [KeyboardButton(text="إنشاء حساب")],
-            [KeyboardButton(text="حساباتي")],
-            [KeyboardButton(text="شحن ShamCash"), KeyboardButton(text="سحب")],
-            [KeyboardButton(text="كوبون"), KeyboardButton(text="الأرصدة")],
-            [KeyboardButton(text="الدعم")],
-        ],
-        resize_keyboard=True,
+    return _keyboard(
+        ["👤 إنشاء حساب", "📂 حساباتي"],
+        ["💳 شحن ShamCash", "💸 سحب"],
+        ["💰 الأرصدة", "📜 سجل عملياتي"],
+        ["🎁 كوبون", "💬 الدعم"],
     )
 
 
-_states: dict[tuple[str, int], dict] = {}
-BANNED_TEXT = "⛔️ حسابك موقوف. تواصل مع الدعم."
+def cancel_kb() -> ReplyKeyboardMarkup:
+    return _keyboard(["❌ إلغاء"])
+
+
+def confirm_kb() -> ReplyKeyboardMarkup:
+    return _keyboard(["✅ تأكيد", "❌ إلغاء"])
+
+
+def button(text: str) -> str:
+    """A button's text without its emoji. Phones keep showing the old keyboard (no emojis), so both must work."""
+    return re.sub(r"^\W+", "", text).strip()
+
+
+# ── The player's current step. Saved on disk, so a restart or deploy doesn't lose it. ──
+
+STATE_DAYS = 7
+
+
+def _load_states() -> dict[str, dict]:
+    try:
+        saved = json.loads(STATES.read_text(encoding="utf-8"))
+        oldest = time.time() - STATE_DAYS * 86400
+        return {k: v for k, v in saved.items() if v.get("step") and v.get("at", 0) > oldest}
+    except (OSError, ValueError, AttributeError, TypeError):  # missing or damaged: players just start again
+        return {}
+
+
+_states: dict[str, dict] = _load_states()
+
+
+def get_state(bot_id: str, user_id: int) -> dict:
+    return _states.get(f"{bot_id}:{user_id}", {})
+
+
+def set_state(bot_id: str, user_id: int, step: str | None, **data) -> None:
+    """step=None ends the conversation."""
+    key = f"{bot_id}:{user_id}"
+    if step:
+        _states[key] = {"step": step, "at": time.time(), **data}
+    elif _states.pop(key, None) is None:
+        return
+    try:
+        _atomic_write(STATES, _states)
+    except OSError:  # the bot still works from memory
+        log.exception("Could not save player steps")
 
 
 def _player(info: dict, message: Message) -> dict:
@@ -174,25 +222,6 @@ def _player(info: dict, message: Message) -> dict:
     })
     row["username"] = message.from_user.username or row["username"]
     return row
-
-
-def _shamcash_text(info: dict, amount: float) -> str:
-    rate = float(info.get("syp_rate") or 0)
-    syp = round(amount * rate) if rate else 0
-    secrets = shamcash_secrets(info)
-    lines = [
-        "شحن ShamCash",
-        f"المبلغ: {amount} USD",
-        f"سعر الدولار: {rate or '—'}",
-        f"ادفع تقريباً: {syp} ل.س" if syp else "سعر الدولار غير جاهز بعد",
-    ]
-    if secrets:
-        lines.append("انسخ أحد الأسرار وادفع:")
-        lines.extend(secrets)
-    else:
-        lines.append("المالك لم يضع أسرار ShamCash بعد.")
-    lines.append("بعد الدفع أرسل رقم العملية.")
-    return "\n".join(lines)
 
 
 USERNAME_RE = re.compile(r"[A-Za-z0-9_]{3,20}")
@@ -215,7 +244,7 @@ def _register_on_platform(info: dict, username: str, password: str) -> tuple[boo
     agent_user = info.get("agent_username") or ""
     agent_pass = info.get("agent_password") or ""
     if not (base and agent_user and agent_pass):
-        return None, "الحساب المحلي جاهز. Agent API غير مضبوط على الموقع."
+        return None, "⚠️ الحساب محفوظ في البوت فقط ولم يُفعّل على الموقع. تواصل مع الدعم."
     try:
         req = urllib.request.Request(
             f"{base}/global/api/UserApi/signIn",
@@ -226,7 +255,8 @@ def _register_on_platform(info: dict, username: str, password: str) -> tuple[boo
             data = json.loads(resp.read().decode())
         result = data.get("result") if isinstance(data, dict) else None
         if not isinstance(result, dict) or not result.get("accessToken"):
-            return False, "فشل دخول الوكيل. راجع بيانات Agent API."
+            log.warning("Agent API sign-in refused. Check the agent login on the bot page.")
+            return False, "تعذر الاتصال بالمنصة. حاول لاحقاً أو تواصل مع الدعم."
         token = result["accessToken"]
         parent_id = ""
         try:
@@ -238,7 +268,8 @@ def _register_on_platform(info: dict, username: str, password: str) -> tuple[boo
         except Exception:
             parent_id = ""
         if not parent_id:  # never register players under someone else's agent
-            return False, "تعذر تحديد حساب الوكيل (affiliateId). تواصل مع الدعم."
+            log.warning("Agent API token has no affiliateId")
+            return False, "تعذر الاتصال بالمنصة. تواصل مع الدعم."
         body = {
             "player": {
                 "email": f"{username}@dogs.bet",
@@ -255,7 +286,7 @@ def _register_on_platform(info: dict, username: str, password: str) -> tuple[boo
         with urllib.request.urlopen(req2, timeout=25) as resp2:
             created = json.loads(resp2.read().decode())
         if created.get("result") in (1, True) or created.get("status") is True:
-            return True, "تم إنشاء الحساب على المنصة ✅"
+            return True, "✅ الحساب جاهز على الموقع."
         return False, "المنصة رفضت الحساب. جرّب اسماً آخر."
     except Exception:
         log.warning("registerPlayer failed", exc_info=True)
@@ -297,10 +328,10 @@ def redeem_coupon(info: dict, player: dict, code_text: str) -> tuple[bool, str]:
         if player.get("deposit_bonus"):
             return False, "لديك بونص شحن لم يُستخدم بعد. اشحن أولاً ثم فعّل كوبوناً جديداً."
         player["deposit_bonus"] = {"code": code, "percent": min(value, 100.0)}
-        message = f"✅ تم تفعيل {offer.get('title')}: بونص {value}% على شحنتك القادمة."
+        message = f"✅ تم تفعيل {offer.get('title')}: بونص {texts.num(value)}% على شحنتك القادمة."
     else:
         player["balance"] = _money(_money(player.get("balance")) + value)
-        message = f"✅ تم تفعيل {offer.get('title')}: أُضيف {value} USD لرصيدك. رصيدك الآن {player['balance']} USD"
+        message = f"✅ تم تفعيل {offer.get('title')}: أُضيف {texts.usd(value)} لرصيدك. رصيدك الآن {texts.usd(player['balance'])}"
     used_codes.append(code)
     offer["used"] = int(offer.get("used", 0)) + 1
     save_offers(offers)
@@ -360,18 +391,42 @@ def _money(value) -> float:
     return round(number, 2)
 
 
+ARABIC_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹٫٬", "01234567890123456789.,")
+AMOUNT_RE = re.compile(r"\d{1,9}(\.\d+)?")
+TX_RE = re.compile(r"[A-Za-z0-9._/-]{4,64}")
+
+
+def _visible(text: str) -> str:
+    """Without the invisible direction marks that copying from Arabic apps adds."""
+    return "".join(c for c in text if unicodedata.category(c) != "Cf").strip()
+
+
+def parse_amount(text: str) -> float | None:
+    """"50", "12.5$", "1,000" and "٥٠" are fine. Anything unclear is None, never a guess."""
+    value = _visible(text).translate(ARABIC_DIGITS)
+    value = re.sub(r"\$|usd|دولار|\s", "", value, flags=re.IGNORECASE)
+    if re.fullmatch(r"\d{1,3}(,\d{3})+(\.\d+)?", value):
+        value = value.replace(",", "")
+    return _money(value) if AMOUNT_RE.fullmatch(value) else None
+
+
+def clean_tx(tx_id: str) -> str:
+    """One spelling per transaction: "#123", "١٢٣" and "12 3" are all 123, so none of them can be used twice."""
+    return re.sub(r"[\s#]", "", _visible(str(tx_id)).translate(ARABIC_DIGITS))
+
+
 def tx_already_used(tx_id: str) -> bool:
     """A ShamCash transaction ID may be used ONCE, across every bot and the manual deposits page.
     A rejected request frees the ID again (e.g. the player typed the wrong amount)."""
-    key = tx_id.strip().upper()
+    key = clean_tx(tx_id).upper()
     if not key:
         return False
     for bot in [*(_store or {}).values(), *load_deleted()]:
         for row in bot.get("bot_deposits") or []:
-            if str(row.get("tx_id", "")).strip().upper() == key and row.get("status") != "rejected":
+            if clean_tx(row.get("tx_id", "")).upper() == key and row.get("status") != "rejected":
                 return True
     for row in load_deposits():
-        if str(row.get("tx_id", "")).strip().upper() == key and row.get("status") != "rejected":
+        if clean_tx(row.get("tx_id", "")).upper() == key and row.get("status") != "rejected":
             return True
     return False
 
@@ -406,18 +461,26 @@ def judge_transfer(info: dict, typed_usd: float, check: dict) -> tuple[str, floa
     return "mismatch", _money(sent_usd), f"المرسل فعلياً ≈ {sent_usd:.2f}$ فقط"
 
 
+def _withdraw_limits(info: dict) -> tuple[float, float]:
+    return float(info.get("min_withdraw") or 0), float(info.get("max_withdraw") or 10**9)
+
+
+def withdraw_quote(info: dict, amount: float) -> tuple[float, float]:
+    """(fee, what the player receives)."""
+    fee = _money(amount * float(info.get("withdraw_fee") or 0) / 100)
+    return fee, _money(amount - fee)
+
+
 def hold_withdraw(info: dict, player: dict, amount: float, destination: str) -> tuple[dict | None, str]:
     """Validate limits/balance and take the money out of the player's balance immediately.
     Returns (row, error_message)."""
-    lo = float(info.get("min_withdraw") or 0)
-    hi = float(info.get("max_withdraw") or 10**9)
+    lo, hi = _withdraw_limits(info)
     if amount <= 0 or amount < lo or amount > hi:
-        return None, f"مبلغ السحب يجب أن يكون بين {lo} و {hi}."
+        return None, texts.out_of_limits(lo, hi)
     balance = _money(player.get("balance"))
     if amount > balance:
-        return None, f"رصيدك غير كافٍ. رصيدك: {balance} USD"
-    fee_pct = float(info.get("withdraw_fee") or 0)
-    fee = _money(amount * fee_pct / 100)
+        return None, texts.low_balance(balance)
+    fee, net = withdraw_quote(info, amount)
     player["balance"] = _money(balance - amount)
     row = {
         "id": uuid.uuid4().hex[:8],
@@ -425,7 +488,7 @@ def hold_withdraw(info: dict, player: dict, amount: float, destination: str) -> 
         "telegram_id": player["telegram_id"],
         "amount": _money(amount),
         "fee": fee,
-        "net": _money(amount - fee),
+        "net": net,
         "destination": destination[:200],
         "status": "pending",
         "time": now_local().strftime("%Y-%m-%d %H:%M"),
@@ -435,6 +498,7 @@ def hold_withdraw(info: dict, player: dict, amount: float, destination: str) -> 
 
 
 async def notify(bot_id: str, telegram_id: int, text: str) -> bool:
+    """text is Telegram HTML: build it with app.texts, which escapes what people typed."""
     bot = _bots.get(bot_id)
     if not bot:
         return False
@@ -444,6 +508,12 @@ async def notify(bot_id: str, telegram_id: int, text: str) -> bool:
     except Exception as exc:
         log.warning("notify failed: %s", exc)
         return False
+
+
+async def notify_owner(bot_id: str, text: str) -> bool:
+    """To the Telegram ID set in the panel. The owner must have opened this bot once."""
+    owner_id = str(_defaults.get("owner_telegram_id") or "")
+    return bool(owner_id) and await notify(bot_id, int(owner_id), text)
 
 
 def _set_profile_photo(token: str, logo: str) -> str | None:
@@ -492,6 +562,315 @@ async def _apply_brand(bot: Bot, info: dict) -> None:
             log.warning("profile photo failed: %s", err)
 
 
+# ── Conversation with the player ──────────────────────────────────────────────
+
+
+class Chat:
+    """One incoming message, with what every step needs."""
+
+    def __init__(self, bot_id: str, info: dict, message: Message):
+        self.bot_id, self.info, self.message = bot_id, info, message
+        self.user_id = message.from_user.id
+        self.text = (message.text or "").strip()
+        self.player = _player(info, message)
+
+    @property
+    def state(self) -> dict:
+        return get_state(self.bot_id, self.user_id)
+
+    @property
+    def balance(self) -> float:
+        return _money(self.player.get("balance"))
+
+    async def ask(self, text: str, step: str, **data) -> None:
+        """Move to a step and show its question with a cancel button."""
+        set_state(self.bot_id, self.user_id, step, **data)
+        await self.message.answer(text, reply_markup=confirm_kb() if step == "withdraw_confirm" else cancel_kb())
+
+    async def retry(self, text: str) -> None:
+        """Wrong input: stay on the same step."""
+        await self.message.answer(text, reply_markup=confirm_kb() if self.state.get("step") == "withdraw_confirm" else cancel_kb())
+
+    def end(self) -> None:
+        set_state(self.bot_id, self.user_id, None)
+
+    async def done(self, text: str) -> None:
+        await self.message.answer(text, reply_markup=menu())
+
+
+# Main menu buttons
+
+
+async def show_home(chat: Chat) -> None:
+    logo = chat.info.get("logo")
+    if logo and Path(logo).exists():
+        await chat.message.answer_photo(FSInputFile(logo), caption=texts.welcome(chat.info), reply_markup=menu())
+    else:
+        await chat.done(texts.welcome(chat.info))
+
+
+async def show_accounts(chat: Chat) -> None:
+    rows = chat.player.get("accounts")
+    await chat.done(texts.accounts(rows) if rows else texts.NO_ACCOUNTS)
+
+
+async def show_balance(chat: Chat) -> None:
+    await chat.done(texts.balance(chat.info, chat.player))
+
+
+def player_history(info: dict, telegram_id: int, limit: int = 10) -> list[tuple[str, dict]]:
+    rows = [
+        (kind, row)
+        for kind, key in (("deposit", "bot_deposits"), ("withdraw", "withdraws"))
+        for row in info.get(key) or []
+        if str(row.get("telegram_id")) == str(telegram_id)
+    ]
+    rows.sort(key=lambda item: str(item[1].get("time", "")), reverse=True)
+    return rows[:limit]
+
+
+async def show_history(chat: Chat) -> None:
+    rows = player_history(chat.info, chat.user_id)
+    await chat.done(texts.history(rows) if rows else texts.NO_HISTORY)
+
+
+async def start_account(chat: Chat) -> None:
+    await chat.ask(texts.ASK_USERNAME, "account_user")
+
+
+async def start_deposit(chat: Chat) -> None:
+    await chat.ask(texts.ask_deposit(*_limits(chat.info)), "deposit_amount")
+
+
+async def start_withdraw(chat: Chat) -> None:
+    lo, hi = _withdraw_limits(chat.info)
+    enough = chat.balance > 0 and chat.balance >= lo
+    intro = texts.withdraw_intro(chat.info, chat.balance, lo, hi, enough)
+    await (chat.ask(intro, "withdraw_amount") if enough else chat.done(intro))
+
+
+async def start_coupon(chat: Chat) -> None:
+    await chat.ask(texts.ASK_COUPON, "coupon")
+
+
+async def start_support(chat: Chat) -> None:
+    await chat.ask(texts.ASK_SUPPORT, "support")
+
+
+MENU = {
+    "إنشاء حساب": start_account, "حساباتي": show_accounts, "شحن": start_deposit, "شحن ShamCash": start_deposit,
+    "سحب": start_withdraw, "كوبون": start_coupon, "الأرصدة": show_balance, "سجل عملياتي": show_history,
+    "الدعم": start_support,
+}
+
+
+# Steps
+
+
+async def step_account_user(chat: Chat) -> None:
+    username = chat.text
+    if not USERNAME_RE.fullmatch(username):
+        await chat.retry(texts.BAD_USERNAME)
+        return
+    if username_taken(chat.info, username):
+        await chat.retry(texts.USERNAME_TAKEN)
+        return
+    chat.end()
+    await chat.done(texts.CREATING)
+    password = make_site_password()
+    ok, note = await asyncio.to_thread(_register_on_platform, chat.info, username, password)
+    if ok is False:  # the site refused: don't hand out credentials that don't work
+        await chat.done(texts.account_failed(note))
+        return
+    account = {"username": username, "password": password, "on_site": bool(ok)}
+    chat.player.setdefault("accounts", []).append(account)
+    save_bots(_store)
+    await chat.done(texts.account_created(account, note))
+
+
+async def step_deposit_amount(chat: Chat) -> None:
+    amount = parse_amount(chat.text)
+    if amount is None:
+        await chat.retry(texts.BAD_AMOUNT)
+        return
+    lo, hi = _limits(chat.info)
+    if amount <= 0 or amount < lo or amount > hi:
+        await chat.retry(texts.out_of_limits(lo, hi))
+        return
+    await chat.ask(texts.pay_shamcash(chat.info, amount, shamcash_secrets(chat.info)), "deposit_tx", amount=amount)
+
+
+async def step_deposit_tx(chat: Chat) -> None:
+    state, info, player = chat.state, chat.info, chat.player
+    tx_id = clean_tx(chat.text)
+    if not TX_RE.fullmatch(tx_id):
+        await chat.retry(texts.BAD_TX)
+        return
+    if tx_already_used(tx_id):
+        await chat.retry(texts.TX_USED)
+        return
+    # The step is kept until the request is saved: if the server restarts here, the player just sends the ID again.
+    await chat.message.answer(texts.CHECKING)
+    check = await asyncio.to_thread(verify_shamcash, info, tx_id)
+    # Check again right before saving: another request with the same ID may have
+    # been saved while we were waiting for ShamCash.
+    if tx_already_used(tx_id):
+        await chat.done(texts.TX_USED)
+        return
+    typed = _money(state.get("amount"))
+    status, credit, reason = judge_transfer(info, typed, check)
+    row = {
+        "id": uuid.uuid4().hex[:8],
+        "player": player["username"],
+        "telegram_id": player["telegram_id"],
+        "amount": typed,
+        "credit_usd": credit,
+        "tx_id": tx_id,
+        "status": status,
+        "reason": reason,
+        "check": check,
+        "time": now_local().strftime("%Y-%m-%d %H:%M"),
+    }
+    info.setdefault("bot_deposits", []).insert(0, row)
+    save_bots(_store)
+    if chat.state is state:  # the player may have started something else while we were checking
+        chat.end()
+    await chat.done(texts.deposit_saved(row))
+    await notify_owner(chat.bot_id, texts.owner_deposit(player, row))
+
+
+async def step_withdraw_amount(chat: Chat) -> None:
+    amount = parse_amount(chat.text)
+    if amount is None:
+        await chat.retry(texts.BAD_AMOUNT)
+        return
+    lo, hi = _withdraw_limits(chat.info)
+    if amount <= 0 or amount < lo or amount > hi:
+        await chat.retry(texts.out_of_limits(lo, hi))
+        return
+    if amount > chat.balance:
+        await chat.retry(texts.low_balance(chat.balance))
+        return
+    await chat.ask(texts.ASK_DESTINATION, "withdraw_dest", amount=amount)
+
+
+async def ask_withdraw_confirm(chat: Chat, amount: float, dest: str, intro: str = "") -> None:
+    fee, net = withdraw_quote(chat.info, amount)
+    summary = texts.confirm_withdraw(chat.info, chat.balance, amount, fee, net, dest, *_withdraw_limits(chat.info))
+    await chat.ask(f"{intro}\n\n{summary}".strip(), "withdraw_confirm", amount=amount, destination=dest, net=net)
+
+
+async def step_withdraw_dest(chat: Chat) -> None:
+    dest = _visible(chat.text)
+    if not 4 <= len(dest) <= 200:
+        await chat.retry(texts.BAD_DESTINATION)
+        return
+    await ask_withdraw_confirm(chat, _money(chat.state.get("amount")), dest)
+
+
+async def step_withdraw_confirm(chat: Chat) -> None:
+    if button(chat.text) != "تأكيد":
+        await chat.retry(texts.PRESS_CONFIRM)
+        return
+    amount, dest, shown_net = (chat.state.get(k) for k in ("amount", "destination", "net"))
+    amount = _money(amount)
+    if withdraw_quote(chat.info, amount)[1] != shown_net:  # never charge a fee the player didn't see
+        await ask_withdraw_confirm(chat, amount, dest, texts.withdraw_changed())
+        return
+    # No await between here and save_bots, so a double tap can't create two withdrawals.
+    chat.end()
+    row, error = hold_withdraw(chat.info, chat.player, amount, dest)  # re-checks limits and balance
+    if row is None:
+        await chat.done(error)
+        return
+    save_bots(_store)
+    await chat.done(texts.withdraw_saved(row, chat.balance))
+    await notify_owner(chat.bot_id, texts.owner_withdraw(chat.player, row))
+
+
+async def step_coupon(chat: Chat) -> None:
+    chat.end()
+    ok, reply = redeem_coupon(chat.info, chat.player, chat.text)
+    if ok:
+        save_bots(_store)
+    await chat.done(texts.esc(reply))
+
+
+async def step_support(chat: Chat) -> None:
+    chat.info.setdefault("support", []).insert(0, {
+        "id": uuid.uuid4().hex[:8],
+        "player": chat.player["username"],
+        "telegram_id": chat.player["telegram_id"],
+        "text": chat.text,
+        "time": now_local().strftime("%Y-%m-%d %H:%M"),
+    })
+    save_bots(_store)
+    chat.end()
+    await chat.done(texts.SUPPORT_SENT)
+    await notify_owner(chat.bot_id, texts.owner_support(chat.player, chat.text))
+
+
+STEPS = {
+    "account_user": step_account_user, "deposit_amount": step_deposit_amount, "deposit_tx": step_deposit_tx,
+    "withdraw_amount": step_withdraw_amount, "withdraw_dest": step_withdraw_dest,
+    "withdraw_confirm": step_withdraw_confirm, "coupon": step_coupon, "support": step_support,
+}
+_last_album: dict[int, str] = {}
+
+
+async def handle_message(bot_id: str, info: dict, message: Message) -> None:
+    chat = Chat(bot_id, info, message)
+    log_action(info, message.from_user.username or str(chat.user_id), chat.text or "رسالة")
+    if chat.player.get("banned"):  # owner banned this player from the panel's Players page
+        chat.end()
+        await message.answer(texts.BANNED)
+        return
+    if not chat.text:  # photo, sticker, voice…
+        album = message.media_group_id
+        if album and _last_album.get(chat.user_id) == album:
+            return  # an album arrives as many messages: answer once
+        _last_album[chat.user_id] = album or ""
+        step = chat.state.get("step")
+        answer = texts.media(message.content_type, step)
+        await (chat.retry(answer) if step in STEPS else chat.done(answer))
+        return
+
+    pressed = button(chat.text)
+    if chat.text.split()[0].split("@")[0] == "/start":
+        chat.end()
+        await show_home(chat)
+    elif pressed in ("إلغاء", "cancel"):
+        had_step = bool(chat.state)
+        chat.end()
+        await chat.done(texts.CANCELLED if had_step else texts.NOTHING_TO_CANCEL)
+    elif pressed in MENU:
+        chat.end()
+        await MENU[pressed](chat)
+    elif chat.state.get("step") in STEPS:
+        await STEPS[chat.state["step"]](chat)
+    else:
+        await chat.done(texts.NOTHING_TO_CONFIRM if pressed == "تأكيد" else texts.UNKNOWN)
+
+
+def build_dispatcher(bot_id: str, info: dict) -> Dispatcher:
+    dp = Dispatcher()
+
+    @dp.message(F.chat.type == "private")  # never in groups: answers contain balances and passwords
+    async def on_message(message: Message):
+        await handle_message(bot_id, info, message)
+
+    @dp.error()
+    async def on_error(event: ErrorEvent):
+        log.error("bot %s could not handle a message", bot_id, exc_info=event.exception)
+        if event.update.message:
+            try:
+                await event.update.message.answer(texts.ERROR, reply_markup=menu())
+            except Exception:
+                log.warning("could not send the error message either")
+
+    return dp
+
+
 async def stop_bot(bot_id: str) -> None:
     """Stop polling and wait for it to end, so Telegram never sees two copies of the same bot."""
     _bots.pop(bot_id, None)
@@ -510,227 +889,9 @@ async def start_bot(bot_id: str, info: dict) -> None:
     if not token_ok(token):
         info["status"] = "error: invalid token"
         return
-    bot = Bot(token)
+    bot = Bot(token, default=DefaultBotProperties(parse_mode="HTML"))
     _bots[bot_id] = bot
-    dp = Dispatcher()
-
-    def welcome() -> str:
-        return (
-            f"مرحباً بك في {info['name']}\nDogs Bet\n"
-            f"سعر الدولار: {info.get('syp_rate', '—')} ل.س"
-        )
-
-    async def send_home(message: Message):
-        logo = info.get("logo")
-        text = welcome()
-        if logo and Path(logo).exists():
-            await message.answer_photo(FSInputFile(logo), caption=text, reply_markup=menu())
-        else:
-            await message.answer(text, reply_markup=menu())
-
-    @dp.message(CommandStart())
-    async def on_start(message: Message):
-        user = message.from_user.username or str(message.from_user.id)
-        player = _player(info, message)
-        log_action(info, user, "/start")
-        _states.pop((bot_id, message.chat.id), None)
-        if player.get("banned"):
-            await message.answer(BANNED_TEXT)
-            return
-        await send_home(message)
-
-    @dp.message()
-    async def on_any(message: Message):
-        user = message.from_user.username or str(message.from_user.id)
-        text = (message.text or "").strip()
-        log_action(info, user, text or "رسالة")
-        player = _player(info, message)
-        if player.get("banned"):  # owner banned this player from the panel's Players page
-            _states.pop((bot_id, message.chat.id), None)
-            await message.answer(BANNED_TEXT)
-            return
-        state = _states.get((bot_id, message.chat.id), {})
-        step = state.get("step")
-
-        if text in {"إنشاء حساب", "حساباتي", "شحن", "شحن ShamCash", "سحب", "كوبون", "الأرصدة", "الدعم", "/start"}:
-            _states.pop((bot_id, message.chat.id), None)
-            step = None
-
-        if step == "account_user":
-            username = text.strip()
-            if not USERNAME_RE.fullmatch(username):
-                await message.answer("اسم المستخدم: حروف إنجليزية وأرقام و _ فقط، من 3 إلى 20.")
-                return
-            if username_taken(info, username):
-                await message.answer("هذا الاسم مستخدم. أرسل اسماً آخر.")
-                return
-            _states.pop((bot_id, message.chat.id), None)
-            password = make_site_password()
-            ok, platform = await asyncio.to_thread(_register_on_platform, info, username, password)
-            if ok is False:  # the site refused: don't hand out credentials that don't work
-                await message.answer(f"لم يتم إنشاء الحساب.\n{platform}", reply_markup=menu())
-                return
-            player["accounts"].append({"username": username, "password": password, "on_site": bool(ok)})
-            save_bots(_store)
-            await message.answer(
-                f"تم إنشاء الحساب\nالمستخدم: {username}\nكلمة المرور: {password}\n{platform}",
-                reply_markup=menu(),
-            )
-            return
-        if step == "deposit_amount":
-            try:
-                amount = _money(text)
-            except ValueError:
-                await message.answer("اكتب مبلغاً رقمياً.")
-                return
-            lo, hi = _limits(info)
-            if amount < lo or amount > hi:
-                await message.answer(f"المبلغ يجب أن يكون بين {lo} و {hi}.")
-                return
-            _states[(bot_id, message.chat.id)] = {"step": "deposit_tx", "amount": amount}
-            await message.answer(_shamcash_text(info, amount))
-            return
-        if step == "deposit_tx":
-            tx_id = text.strip()
-            if len(tx_id) < 4 or len(tx_id) > 64:
-                await message.answer("رقم العملية غير صحيح. أرسله مرة أخرى.")
-                return
-            if tx_already_used(tx_id):
-                _states.pop((bot_id, message.chat.id), None)
-                await message.answer("⚠️ رقم العملية هذا مستخدم من قبل.", reply_markup=menu())
-                return
-            info.setdefault("bot_deposits", [])
-            check = await asyncio.to_thread(verify_shamcash, info, tx_id)
-            # Check again right before saving: another request with the same ID may have
-            # been saved while we were waiting for ShamCash.
-            if tx_already_used(tx_id):
-                _states.pop((bot_id, message.chat.id), None)
-                await message.answer("⚠️ رقم العملية هذا مستخدم من قبل.", reply_markup=menu())
-                return
-            typed = _money(state.get("amount"))
-            status, credit, reason = judge_transfer(info, typed, check)
-            row = {
-                "id": uuid.uuid4().hex[:8],
-                "player": player["username"],
-                "telegram_id": player["telegram_id"],
-                "amount": typed,
-                "credit_usd": credit,
-                "tx_id": tx_id,
-                "status": status,
-                "reason": reason,
-                "check": check,
-                "time": now_local().strftime("%Y-%m-%d %H:%M"),
-            }
-            info["bot_deposits"].insert(0, row)
-            save_bots(_store)
-            _states.pop((bot_id, message.chat.id), None)
-            if status == "verified":
-                await message.answer(
-                    f"تم التحقق من العملية.\nالمبلغ: {check.get('amount')} {check.get('currency')}\nبانتظار قبول المالك.",
-                    reply_markup=menu(),
-                )
-            elif status == "mismatch":
-                await message.answer(
-                    f"⚠️ المبلغ المحوّل أقل من المطلوب ({reason}). سيراجع المالك الطلب.",
-                    reply_markup=menu(),
-                )
-            else:
-                await message.answer(
-                    "تم حفظ الطلب وسيراجعه المالك.",  # the technical reason is only for the owner's panel
-                    reply_markup=menu(),
-                )
-            return
-        if step == "withdraw_amount":
-            try:
-                amount = _money(text)
-            except ValueError:
-                await message.answer("اكتب مبلغاً رقمياً.")
-                return
-            lo = float(info.get("min_withdraw") or 0)
-            hi = float(info.get("max_withdraw") or 10**9)
-            if amount <= 0 or amount < lo or amount > hi:
-                await message.answer(f"مبلغ السحب يجب أن يكون بين {lo} و {hi}.")
-                return
-            if amount > _money(player.get("balance")):
-                _states.pop((bot_id, message.chat.id), None)
-                await message.answer(f"رصيدك غير كافٍ. رصيدك: {_money(player.get('balance'))} USD", reply_markup=menu())
-                return
-            _states[(bot_id, message.chat.id)] = {"step": "withdraw_dest", "amount": amount}
-            await message.answer("أرسل رقم حساب ShamCash الذي تريد السحب إليه.")
-            return
-        if step == "withdraw_dest":
-            dest = text.strip()
-            if len(dest) < 4:
-                await message.answer("أرسل رقم حساب صحيح.")
-                return
-            _states.pop((bot_id, message.chat.id), None)
-            # hold_withdraw re-checks the balance at the moment of saving.
-            row, error = hold_withdraw(info, player, _money(state.get("amount")), dest)
-            if row is None:
-                await message.answer(error, reply_markup=menu())
-                return
-            save_bots(_store)
-            await message.answer(
-                f"تم تسجيل طلب السحب #{row['id']}\nالمبلغ: {row['amount']} USD\nالرسوم: {row['fee']} USD\nالصافي: {row['net']} USD\nرصيدك الآن: {player['balance']} USD",
-                reply_markup=menu(),
-            )
-            return
-        if step == "coupon":
-            _states.pop((bot_id, message.chat.id), None)
-            ok, reply = redeem_coupon(info, player, text)
-            if ok:
-                save_bots(_store)
-            await message.answer(reply, reply_markup=menu())
-            return
-        if step == "support":
-            info.setdefault("support", [])
-            info["support"].insert(0, {
-                "id": uuid.uuid4().hex[:8],
-                "player": player["username"],
-                "telegram_id": player["telegram_id"],
-                "text": text,
-                "time": now_local().strftime("%Y-%m-%d %H:%M"),
-            })
-            save_bots(_store)
-            _states.pop((bot_id, message.chat.id), None)
-            await message.answer("وصلت رسالتك للدعم.", reply_markup=menu())
-            return
-
-        if text == "إنشاء حساب":
-            _states[(bot_id, message.chat.id)] = {"step": "account_user"}
-            await message.answer("أرسل اسم المستخدم للحساب الجديد (حروف إنجليزية وأرقام، 3-20).")
-            return
-        if text == "حساباتي":
-            if not player["accounts"]:
-                await message.answer("لا توجد حسابات. اضغط إنشاء حساب.", reply_markup=menu())
-                return
-            lines = [f"{a['username']} / {a['password']}" for a in player["accounts"]]
-            await message.answer("حساباتك:\n" + "\n".join(lines), reply_markup=menu())
-            return
-        if text in {"شحن", "شحن ShamCash"}:
-            _states[(bot_id, message.chat.id)] = {"step": "deposit_amount"}
-            lo, hi = _limits(info)
-            await message.answer(f"أرسل مبلغ الشحن بالدولار. الحد {lo} - {hi}.")
-            return
-        if text == "سحب":
-            _states[(bot_id, message.chat.id)] = {"step": "withdraw_amount"}
-            await message.answer("أرسل مبلغ السحب بالدولار.")
-            return
-        if text == "كوبون":
-            _states[(bot_id, message.chat.id)] = {"step": "coupon"}
-            await message.answer("أرسل كود الكوبون.")
-            return
-        if text == "الأرصدة":
-            await message.answer(
-                f"الرصيد المحلي: {player.get('balance', 0)} USD\nسعر الدولار: {info.get('syp_rate', '—')}",
-                reply_markup=menu(),
-            )
-            return
-        if text == "الدعم":
-            _states[(bot_id, message.chat.id)] = {"step": "support"}
-            await message.answer("اكتب رسالة الدعم.")
-            return
-        await message.answer("اختر من القائمة.", reply_markup=menu())
+    dp = build_dispatcher(bot_id, info)
 
     async def run():
         try:

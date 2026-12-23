@@ -23,6 +23,7 @@ from markupsafe import Markup, escape
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.sessions import SessionMiddleware
 
+from app import texts
 from app.runner import (
     DATA,
     LOCAL_TZ,
@@ -192,6 +193,7 @@ DEFAULT_SETTINGS = {
     "shamcash_secret2": "",
     "shamcash_secret3": "",
     "shamcash_api_key": "",
+    "owner_telegram_id": "",
 }
 SETTINGS = {**DEFAULT_SETTINGS, **_read_json(SETTINGS_FILE, {})}
 
@@ -805,8 +807,8 @@ async def approve_bot_deposit(request: Request, bot_id: str, deposit_id: str, ne
         if player is not None:
             player["balance"] = _money(_money(player.get("balance")) + credit + bonus)
         save_bots(BOTS)
-        extra = f" + بونص {bonus} USD" if bonus else ""
-        await notify(bot_id, int(row.get("telegram_id") or 0), f"تم قبول الشحن {credit} USD{extra}")
+        await notify(bot_id, int(row.get("telegram_id") or 0),
+                     texts.deposit_approved(credit, bonus, player["balance"] if player is not None else None))
     return RedirectResponse(_safe_next(next, f"/bots/{bot_id}"), status_code=303)
 
 
@@ -821,7 +823,7 @@ async def reject_bot_deposit(request: Request, bot_id: str, deposit_id: str, nex
     if row and row.get("status") in APPROVABLE:
         row["status"] = "rejected"
         save_bots(BOTS)
-        await notify(bot_id, int(row.get("telegram_id") or 0), "تم رفض طلب الشحن. تواصل مع الدعم.")
+        await notify(bot_id, int(row.get("telegram_id") or 0), texts.deposit_rejected(row))
     return RedirectResponse(_safe_next(next, f"/bots/{bot_id}"), status_code=303)
 
 
@@ -837,7 +839,7 @@ async def mark_withdraw_paid(request: Request, bot_id: str, withdraw_id: str, ne
         row["status"] = "paid"
         row["decided_at"] = now_local().strftime("%Y-%m-%d %H:%M")
         save_bots(BOTS)
-        await notify(bot_id, int(row.get("telegram_id") or 0), f"تم تنفيذ السحب {row.get('net')} USD")
+        await notify(bot_id, int(row.get("telegram_id") or 0), texts.withdraw_paid(row))
     return RedirectResponse(_safe_next(next, f"/bots/{bot_id}"), status_code=303)
 
 
@@ -856,7 +858,8 @@ async def reject_withdraw(request: Request, bot_id: str, withdraw_id: str, next:
         if player is not None:  # give the held money back
             player["balance"] = _money(_money(player.get("balance")) + _money(row.get("amount")))
         save_bots(BOTS)
-        await notify(bot_id, int(row.get("telegram_id") or 0), f"تم رفض السحب وإعادة {row.get('amount')} USD لرصيدك")
+        await notify(bot_id, int(row.get("telegram_id") or 0),
+                     texts.withdraw_rejected(row, player["balance"] if player is not None else None))
     return RedirectResponse(_safe_next(next, f"/bots/{bot_id}"), status_code=303)
 
 
@@ -871,7 +874,7 @@ async def reply_support(request: Request, bot_id: str, message_id: str, text: st
     result = ""
     if row and text and not row.get("reply"):
         # Only marked as answered if Telegram really delivered it.
-        if await notify(bot_id, int(row.get("telegram_id") or 0), f"رد الدعم:\n{text}"):
+        if await notify(bot_id, int(row.get("telegram_id") or 0), texts.support_reply(text)):
             row["reply"] = text
             row["replied_at"] = now_local().strftime("%Y-%m-%d %H:%M")
             save_bots(BOTS)
@@ -1015,7 +1018,7 @@ async def approve_deposit(request: Request, deposit_id: str):
         save_deposits(rows)
         telegram_id, bot_id = row.get("telegram_id"), row.get("bot_id")
         if telegram_id and bot_id:
-            await notify(bot_id, int(telegram_id), f"تم قبول الشحن {row.get('amount')} {row.get('currency', 'USD')}")
+            await notify(bot_id, int(telegram_id), f"✅ تم قبول الشحن {texts.num(row.get('amount'))} {texts.esc(row.get('currency', 'USD'))}")
     return RedirectResponse("/deposits", status_code=303)
 
 
@@ -1139,6 +1142,23 @@ async def save_settings(
     return RedirectResponse("/settings?saved=1", status_code=303)
 
 
+@app.post("/settings/owner")
+async def save_owner_telegram(request: Request, owner_telegram_id: str = Form("")):
+    if not require_owner(request):
+        return RedirectResponse("/")
+    value = owner_telegram_id.strip()
+    if value and not (value.isascii() and value.isdigit() and 5 <= len(value) <= 15):
+        return RedirectResponse("/settings?owner=bad#owner", status_code=303)
+    SETTINGS["owner_telegram_id"] = value
+    save_settings_file()
+    if not value:
+        return RedirectResponse("/settings?owner=off#owner", status_code=303)
+    # A test message through every bot: Telegram only delivers if the owner has opened that bot.
+    missed = [i.get("name", "") for bot_id, i in list(BOTS.items())
+              if not await notify(bot_id, int(value), texts.owner_test(i.get("name", "")))]
+    return RedirectResponse(f"/settings?owner={'missed' if missed or not BOTS else 'ok'}#owner", status_code=303)
+
+
 @app.get("/users", response_class=HTMLResponse)
 async def users_page(request: Request):
     if not require_owner(request):
@@ -1200,8 +1220,7 @@ async def adjust_player(request: Request, bot_id: str, telegram_id: str,
         "by": user,
     })
     save_bots(BOTS)
-    sign = "+" if amount > 0 else ""
-    await notify(bot_id, int(telegram_id), f"تم تعديل رصيدك {sign}{_money(amount)} USD. رصيدك الآن: {new_balance} USD")
+    await notify(bot_id, int(telegram_id), texts.balance_adjusted(_money(amount), new_balance))
     sep = "&" if "?" in back else "?"
     return RedirectResponse(f"{back}{sep}ok=1", status_code=303)
 
