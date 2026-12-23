@@ -37,7 +37,23 @@ deposit, withdrawal and support message is sent to you by the bot it happened in
 - Messages are Telegram HTML. Anything a person typed must go through `texts.esc()`.
 - The player's current step is saved in `/app/data/states.json`, so a deploy doesn't lose it. Steps older than 7 days
   are dropped. Deleting the file only means players start their current step again.
-- Approving a deposit adds to the balance **inside the bot** only. It does not send money to the platform.
+- Approving a deposit adds to the balance inside the bot. With "إرسال الشحن تلقائياً" on (bot page, Agent API), the
+  money then goes to the player's platform account.
+
+## Sending deposits to the platform
+
+Off by default. Needs an agent login used **only** by this bot (a second login signs the bot out), a USD wallet, and
+permission for `registerPlayer`, `getPlayersForCurrentAgent`, `getPlayerBalanceById`, `depositToPlayer` and
+`getAgentAllWallets`. "اختبار الاتصال" signs in and reads the agent's wallet without moving money.
+
+The platform can't tell us whether an earlier transfer went through, so each one is sent once:
+
+- **sent** - the platform confirmed.
+- **failed** - certainly not sent. The money stays in the player's bot balance; the owner can send it again.
+- **unclear** - no clear answer, or the server restarted meanwhile. The owner checks the player on the platform and
+  chooses "وصل" or "لم يصل". Never resend by hand before checking.
+
+Money on the platform can't be withdrawn through the bot: withdrawals only use the bot balance.
 
 ## Managing a bot
 

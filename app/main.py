@@ -23,7 +23,7 @@ from markupsafe import Markup, escape
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.sessions import SessionMiddleware
 
-from app import texts
+from app import agent, texts
 from app.runner import (
     DATA,
     LOCAL_TZ,
@@ -31,12 +31,16 @@ from app.runner import (
     _money,
     apply_deposit_bonus,
     archive_bot,
+    begin_transfer,
     bind,
+    close_interrupted_transfers,
     load_bots,
     load_deposits,
     load_offers,
     notify,
     now_local,
+    refund_transfer,
+    run_transfer,
     save_bots,
     save_deposits,
     save_offers,
@@ -408,6 +412,7 @@ def owner_dashboard() -> dict:
             "today": round(b_today, 2),
             "pending_d": b_pend_d,
             "pending_w": b_pend_w,
+            "unclear": sum(1 for t in bot.get("transfers") or [] if t.get("status") == "unclear"),
             "support": sum(1 for m in bot.get("support") or [] if m.get("id") and not m.get("reply")),
         })
 
@@ -483,6 +488,8 @@ async def startup():
             bind(BOTS)
         except Exception:
             log.exception("Could not load bots")
+        # Picked now: an approval made while the bots are still starting is not an interrupted one.
+        interrupted = [t for i in BOTS.values() for t in i.get("transfers") or [] if t.get("status") == "sending"]
         try:
             data = await asyncio.to_thread(fetch_market_rate)
             apply_rate(data, SETTINGS.get("rate_side") or "sell")
@@ -492,6 +499,10 @@ async def startup():
             await start_all(BOTS)
         except Exception:
             log.exception("Could not start bots")
+        try:
+            await close_interrupted_transfers(interrupted)
+        except Exception:
+            log.exception("Could not close interrupted transfers")
         while True:
             await asyncio.sleep(300)
             try:
@@ -665,7 +676,8 @@ async def bot_page(request: Request, bot_id: str):
     info.setdefault("shamcash_secret3", "")
     new_cashier = request.session.pop("new_cashier", None)
     owed = sum(float(p.get("balance") or 0) for p in (info.get("players") or {}).values())
-    return page(request, "bot.html", "bots", bot=info, new_cashier=new_cashier, settings=SETTINGS, owed=round(owed, 2))
+    return page(request, "bot.html", "bots", bot=info, new_cashier=new_cashier, settings=SETTINGS,
+                agent_test=request.session.pop("agent_test", None), agent_ready=agent.configured(info), owed=round(owed, 2))
 
 
 @app.post("/bots/{bot_id}/settings")
@@ -684,6 +696,7 @@ async def save_bot_settings(
     min_withdraw: float = Form(700),
     max_withdraw: float = Form(133000),
     withdraw_fee: float = Form(15),
+    auto_transfer: str = Form(""),
 ):
     if not require_owner(request):
         return RedirectResponse("/")
@@ -698,6 +711,7 @@ async def save_bot_settings(
         "shamcash_secret3": shamcash_secret3.strip(),
         "agent_base_url": agent_base_url.strip().rstrip("/"),
         "agent_username": agent_username.strip(),
+        "auto_transfer": bool(auto_transfer),
         "syp_rate": SETTINGS["syp_rate"],
         "min_deposit": min_deposit,
         "max_deposit": max_deposit,
@@ -787,6 +801,74 @@ def _find(rows: list, row_id: str) -> dict | None:
     return next((r for r in rows or [] if r.get("id") == row_id), None)
 
 
+_running: set[asyncio.Task] = set()
+
+
+async def _finish(work) -> None:
+    """Wait for it, but let it run to the end even if the owner closes the page."""
+    task = asyncio.create_task(work)
+    _running.add(task)
+    task.add_done_callback(_running.discard)
+    await asyncio.shield(task)
+
+
+@app.post("/bots/{bot_id}/transfers/{transfer_id}/{action}")
+async def decide_transfer(request: Request, bot_id: str, transfer_id: str, action: str):
+    """arrived / refund: the owner checked an unclear transfer. retry: send a failed one again."""
+    if not require_owner(request):
+        return RedirectResponse("/")
+    info = BOTS.get(bot_id)
+    if not info:
+        return RedirectResponse("/bots")
+    back = f"/bots/{bot_id}"
+    transfer = _find(info.get("transfers"), transfer_id)
+    if not transfer:
+        return RedirectResponse(back, status_code=303)
+    player = (info.get("players") or {}).get(str(transfer["telegram_id"]))
+    telegram_id = int(transfer["telegram_id"])
+    # As everywhere: the status changes before any await, so a double click does nothing.
+    if action == "arrived" and transfer["status"] == "unclear":
+        transfer["status"] = "sent"
+        save_bots(BOTS)
+        await notify(bot_id, telegram_id, texts.transfer_arrived(transfer))
+    elif action == "refund" and transfer["status"] == "unclear":
+        refund_transfer(info, transfer, "refunded")
+        save_bots(BOTS)
+        await notify(bot_id, telegram_id, texts.transfer_refunded(transfer, player["balance"] if player else None))
+    elif action == "retry" and transfer["status"] == "failed":
+        again = begin_transfer(info, player, transfer["amount"], transfer["account"], transfer["deposit_id"])
+        if not again:
+            return RedirectResponse(f"{back}?retry_err=1#transfers", status_code=303)
+        transfer["status"] = "retried"
+        save_bots(BOTS)
+
+        async def finish():
+            await run_transfer(bot_id, info, again)
+            if again["status"] == "sent":
+                await notify(bot_id, telegram_id, texts.transfer_arrived(again))
+
+        await _finish(finish())
+    return RedirectResponse(f"{back}#transfers", status_code=303)
+
+
+@app.post("/bots/{bot_id}/agent/test")
+async def test_agent(request: Request, bot_id: str):
+    if not require_owner(request):
+        return RedirectResponse("/")
+    info = BOTS.get(bot_id)
+    if not info:
+        return RedirectResponse("/bots")
+    try:
+        if not agent.configured(info):
+            raise agent.Refused("بيانات Agent API ناقصة. احفظها أولاً")
+        money = await asyncio.to_thread(agent.test_connection, info)
+        result = {"ok": True, "text": f"الاتصال يعمل. المتاح عند الوكيل: {money} USD"}
+    except Exception as exc:
+        result = {"ok": False, "text": f"فشل الاتصال: {exc}"[:300]}
+    request.session["agent_test"] = result
+    return RedirectResponse(f"/bots/{bot_id}#agent", status_code=303)
+
+
 @app.post("/bots/{bot_id}/deposits/{deposit_id}/approve")
 async def approve_bot_deposit(request: Request, bot_id: str, deposit_id: str, next: str = Form("")):
     if not require_owner(request):
@@ -806,9 +888,16 @@ async def approve_bot_deposit(request: Request, bot_id: str, deposit_id: str, ne
         row["approved_at"] = now_local().strftime("%Y-%m-%d %H:%M")
         if player is not None:
             player["balance"] = _money(_money(player.get("balance")) + credit + bonus)
+        transfer = begin_transfer(info, player, credit + bonus, row.get("site_account"), deposit_id)
         save_bots(BOTS)
-        await notify(bot_id, int(row.get("telegram_id") or 0),
-                     texts.deposit_approved(credit, bonus, player["balance"] if player is not None else None))
+
+        async def finish():
+            if transfer:
+                await run_transfer(bot_id, info, transfer)
+            await notify(bot_id, int(row.get("telegram_id") or 0),
+                         texts.deposit_approved(credit, bonus, player["balance"] if player is not None else None, transfer))
+
+        await _finish(finish())
     return RedirectResponse(_safe_next(next, f"/bots/{bot_id}"), status_code=303)
 
 
