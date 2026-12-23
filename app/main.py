@@ -4,6 +4,7 @@ import hashlib
 import hmac
 import json
 import logging
+import math
 import os
 import secrets
 import time
@@ -14,9 +15,12 @@ from urllib.parse import urlparse
 from pathlib import Path
 
 from fastapi import FastAPI, File, Form, Request, UploadFile
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from markupsafe import Markup, escape
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.sessions import SessionMiddleware
 
 from app.runner import (
@@ -34,6 +38,7 @@ from app.runner import (
     save_offers,
     start_all,
     start_bot,
+    token_ok,
     tx_already_used,
 )
 
@@ -134,6 +139,33 @@ def bot_status(status: str | None) -> tuple[str, str]:
 
 
 templates.env.globals["bot_status"] = bot_status
+
+
+# Numbers and dates are left-to-right even inside Arabic text. Without <bdi dir="ltr"> the browser
+# shows "2026-12-22 05:03" as "05:03 2026-12-22" and moves the $ sign around.
+
+def usd_filter(value) -> Markup:
+    return Markup('<bdi dir="ltr">{}$</bdi>').format(f"{float(value or 0):,.2f}")
+
+
+def num_filter(value) -> str:
+    """13250.0 → 13,250 · 40.5 → 40.5"""
+    try:
+        text = f"{float(value or 0):,.2f}"
+    except (TypeError, ValueError):
+        return str(value)
+    return text.rstrip("0").rstrip(".")
+
+
+def when_filter(value) -> Markup:
+    """Our own times are "YYYY-MM-DD HH:MM"; the rate API sends ISO ("2026-01-02T03:04:05Z")."""
+    text = str(value or "")
+    if len(text) > 16 and text[10] == "T":
+        text = f"{text[:10]} {text[11:16]}" + (" UTC" if text.endswith("Z") else "")
+    return Markup('<bdi dir="ltr" class="when">{}</bdi>').format(escape(text))
+
+
+templates.env.filters.update(usd=usd_filter, num=num_filter, when=when_filter)
 
 RATE_API_URL = os.getenv(
     "SYRIAN_RATE_API_URL",
@@ -246,6 +278,13 @@ def _usd(amount, currency: str = "USD") -> float:
     return value
 
 
+def _limits_ok(lo_dep: float, hi_dep: float, lo_wd: float, hi_wd: float, fee: float) -> bool:
+    """Finite, positive, min ≤ max, and a fee between 0 and 100%."""
+    values = (lo_dep, hi_dep, lo_wd, hi_wd, fee)
+    return (all(math.isfinite(v) for v in values) and 0 <= lo_dep <= hi_dep and 0 <= lo_wd <= hi_wd
+            and hi_dep > 0 and hi_wd > 0 and 0 <= fee <= 100)
+
+
 def _safe_next(target: str, fallback: str) -> str:
     """Only allow redirects back to our own pages."""
     return target if target.startswith("/") and not target.startswith("//") else fallback
@@ -274,7 +313,7 @@ def nav_counts(user: str | None) -> dict:
     return {"deposits": mine, "withdraws": 0}
 
 
-def page(request: Request, name: str, active: str, **extra):
+def page(request: Request, name: str, active: str, status_code: int = 200, **extra):
     user = get_user(request)
     role = role_of(user)
     ctx = {
@@ -287,7 +326,23 @@ def page(request: Request, name: str, active: str, **extra):
         "rate": SETTINGS.get("syp_rate"),
     }
     ctx.update(extra)
-    return templates.TemplateResponse(name, ctx)
+    return templates.TemplateResponse(name, ctx, status_code=status_code)
+
+
+def _error_page(request: Request, status_code: int, title: str, text: str):
+    return page(request, "error.html", "", status_code=status_code, title=title, text=text)
+
+
+@app.exception_handler(StarletteHTTPException)
+async def http_error(request: Request, exc: StarletteHTTPException):
+    if exc.status_code == 404:
+        return _error_page(request, 404, "الصفحة غير موجودة", "الرابط خاطئ أو أن الصفحة حُذفت.")
+    return PlainTextResponse(str(exc.detail), status_code=exc.status_code, headers=exc.headers)
+
+
+@app.exception_handler(RequestValidationError)
+async def form_error(request: Request, exc: RequestValidationError):
+    return _error_page(request, 422, "بيانات غير صحيحة", "أحد الحقول فارغ أو يحتوي قيمة غير صحيحة. ارجع وحاول مرة أخرى.")
 
 
 def owner_dashboard() -> dict:
@@ -331,6 +386,7 @@ def owner_dashboard() -> dict:
             "today": round(b_today, 2),
             "pending_d": b_pend_d,
             "pending_w": b_pend_w,
+            "support": sum(1 for m in bot.get("support") or [] if m.get("id") and not m.get("reply")),
         })
 
     cashiers = {name: {"name": name, "count": 0, "sum": 0.0, "pending": 0} for name in CASHIERS}
@@ -506,10 +562,15 @@ async def create_bot(
     if generate or not cashier_user:
         cashier_user = f"cashier_{bot_id[:4]}"
         cashier_pass = secrets.token_urlsafe(9)
+    typed = {"name": name, "cashier_user": "" if generate else cashier_user, "shamcash_secret1": shamcash_secret1,
+             "shamcash_secret2": shamcash_secret2, "shamcash_secret3": shamcash_secret3}
+    if token.strip() and not token_ok(token.strip()):
+        return page(request, "new_bot.html", "bots", form=typed,
+                    error="التوكن غير صحيح. انسخه كاملاً من @BotFather، مثل 123456:ABC-xyz")
     if cashier_user in OWNERS or cashier_user in CASHIERS:
-        return page(request, "new_bot.html", "bots", error="اسم الكاشير مستخدم أو محجوز")
+        return page(request, "new_bot.html", "bots", form=typed, error="اسم الكاشير مستخدم أو محجوز")
     if len(cashier_pass) < 8:
-        return page(request, "new_bot.html", "bots", error="كلمة مرور الكاشير 8 أحرف على الأقل")
+        return page(request, "new_bot.html", "bots", form=typed, error="كلمة مرور الكاشير 8 أحرف على الأقل")
     CASHIERS[cashier_user] = {"password_hash": hash_password(cashier_pass), "name": name}
     _write_json(CASHIERS_FILE, CASHIERS)
     BOTS[bot_id] = {
@@ -603,6 +664,8 @@ async def save_bot_settings(
     info = BOTS.get(bot_id)
     if not info:
         return RedirectResponse("/bots")
+    if not _limits_ok(min_deposit, max_deposit, min_withdraw, max_withdraw, withdraw_fee):
+        return RedirectResponse(f"/bots/{bot_id}?bad=1", status_code=303)
     info.update({
         "shamcash_secret1": shamcash_secret1.strip(),
         "shamcash_secret2": shamcash_secret2.strip(),
@@ -704,6 +767,27 @@ async def reject_withdraw(request: Request, bot_id: str, withdraw_id: str, next:
     return RedirectResponse(_safe_next(next, f"/bots/{bot_id}"), status_code=303)
 
 
+@app.post("/bots/{bot_id}/support/{message_id}/reply")
+async def reply_support(request: Request, bot_id: str, message_id: str, text: str = Form("")):
+    if not require_owner(request):
+        return RedirectResponse("/")
+    info = BOTS.get(bot_id)
+    if not info:
+        return RedirectResponse("/bots")
+    row, text = _find(info.get("support"), message_id), text.strip()[:2000]
+    result = ""
+    if row and text and not row.get("reply"):
+        # Only marked as answered if Telegram really delivered it.
+        if await notify(bot_id, int(row.get("telegram_id") or 0), f"رد الدعم:\n{text}"):
+            row["reply"] = text
+            row["replied_at"] = datetime.now().strftime("%Y-%m-%d %H:%M")
+            save_bots(BOTS)
+            result = "?replied=1"
+        else:
+            result = "?reply_err=1"
+    return RedirectResponse(f"/bots/{bot_id}{result}#support", status_code=303)
+
+
 @app.get("/offers", response_class=HTMLResponse)
 async def offers_page(request: Request):
     user = require_owner(request)
@@ -726,11 +810,18 @@ async def create_offer(
     if not user:
         return RedirectResponse("/")
     offers = load_offers()
+    code = code.strip().upper()
+    kind = "fixed" if kind.strip().lower() == "fixed" else "percent"
+    if (not code or not math.isfinite(value) or round(value, 2) <= 0 or max_uses < 1
+            or (kind == "percent" and value > 100)):
+        return RedirectResponse("/offers?bad=1", status_code=303)
+    if any(o.get("code") == code for o in offers):  # the bot would only ever find the first one
+        return RedirectResponse("/offers?dup=1", status_code=303)
     offers.insert(0, {
         "id": secrets.token_hex(4),
         "title": title.strip(),
-        "code": code.strip().upper(),
-        "kind": "fixed" if kind.strip().lower() == "fixed" else "percent",
+        "code": code,
+        "kind": kind,
         "value": value,
         "max_uses": max_uses,
         "used": 0,
@@ -798,7 +889,7 @@ async def add_deposit(
     if not user:
         return RedirectResponse("/login")
     tx = tx_id.strip()
-    if not tx or amount <= 0:
+    if not tx or not player.strip() or not math.isfinite(amount) or amount <= 0:
         return RedirectResponse("/deposits?bad=1", status_code=303)
     if tx_already_used(tx):  # checks this page AND every bot's requests
         return RedirectResponse("/deposits?dup=1", status_code=303)
@@ -882,6 +973,7 @@ def fetch_market_rate() -> dict:
 
 @app.post("/prices/refresh")
 async def refresh_prices(request: Request, side: str = Form("sell")):
+    side = "buy" if side == "buy" else "sell"
     user = require_login(request)
     if not user:
         return RedirectResponse("/login")
@@ -905,6 +997,8 @@ async def save_prices(
     user = require_login(request)
     if not user:
         return RedirectResponse("/login")
+    if not _limits_ok(min_deposit, max_deposit, min_withdraw, max_withdraw, withdraw_fee):
+        return RedirectResponse("/prices?bad=1", status_code=303)
     SETTINGS.update({
         "min_deposit": min_deposit,
         "max_deposit": max_deposit,
@@ -994,7 +1088,7 @@ async def adjust_player(request: Request, bot_id: str, telegram_id: str,
         return RedirectResponse("/")
     back = _safe_next(next, "/users")
     info, player = _player_or_none(bot_id, telegram_id)
-    if player is None or amount == 0 or amount != amount:
+    if player is None or amount == 0 or not math.isfinite(amount):
         return RedirectResponse(back, status_code=303)
     new_balance = _money(_money(player.get("balance")) + amount)
     if new_balance < 0:

@@ -9,6 +9,8 @@
   </div>
 </div>
 {% if request.query_params.get('saved') %}<div class="notice ok"><svg class="icon"><use href="#i-check"/></svg>تم الحفظ.</div>{% endif %}
+{% if request.query_params.get('dup') %}<div class="notice err" role="alert"><svg class="icon"><use href="#i-alert"/></svg>هذا الكود موجود من قبل. اختر كوداً آخر أو احذف القديم.</div>{% endif %}
+{% if request.query_params.get('bad') %}<div class="notice err" role="alert"><svg class="icon"><use href="#i-alert"/></svg>القيمة يجب أن تكون أكبر من صفر، والنسبة 100% كحد أقصى.</div>{% endif %}
 
 <section class="card">
   <div class="card-head"><div><h2>عرض أو كوبون جديد</h2></div></div>
@@ -22,8 +24,8 @@
         <label for="o-kind">النوع</label>
         <select id="o-kind" name="kind"><option value="percent">نسبة %</option><option value="fixed">مبلغ ثابت $</option></select>
       </div>
-      <div class="field"><label for="o-val">القيمة</label><input id="o-val" name="value" type="number" step="0.01" required placeholder="10"></div>
-      <div class="field"><label for="o-max">عدد مرات الاستخدام</label><input id="o-max" name="max_uses" type="number" value="100" min="1"></div>
+      <div class="field"><label for="o-val">القيمة</label><input id="o-val" name="value" type="number" step="0.01" min="0.01" inputmode="decimal" required placeholder="10"></div>
+      <div class="field"><label for="o-max">عدد مرات الاستخدام</label><input id="o-max" name="max_uses" type="number" value="100" min="1" inputmode="numeric" required></div>
     </div>
     <label for="o-note">ملاحظة</label><input id="o-note" name="note" placeholder="يظهر للاعب عند الشحن">
     <div class="form-foot row-gap"><button type="submit"><svg class="icon"><use href="#i-plus"/></svg>إضافة</button></div>
@@ -37,10 +39,10 @@
       <tbody>
       {% for o in offers %}
       <tr>
-        <td class="primary mono" data-label="الكود">{{ o.code }}</td>
+        <td class="primary" data-label="الكود"><span class="mono">{{ o.code }}</span></td>
         <td data-label="العنوان">{{ o.title }}{% if o.note %}<span class="meta">{{ o.note }}</span>{% endif %}</td>
-        <td class="n" data-label="القيمة">{% if o.kind == 'percent' %}{{ o.value }}%{% else %}{{ o.value }}${% endif %}</td>
-        <td class="n" data-label="الاستخدام">{{ o.used }} / {{ o.max_uses }}</td>
+        <td class="n" data-label="القيمة">{% if o.kind == 'percent' %}<bdi dir="ltr">{{ o.value|num }}%</bdi>{% else %}{{ o.value|usd }}{% endif %}</td>
+        <td class="n" data-label="الاستخدام"><bdi dir="ltr">{{ o.used }} / {{ o.max_uses }}</bdi></td>
         <td data-label="الحالة">{% if o.active %}<span class="pill ok">فعّال</span>{% else %}<span class="pill">موقوف</span>{% endif %}</td>
         <td class="acts" data-label="">
           <div class="actions">

@@ -4,3 +4,4 @@ __pycache__/
 data/
 *.tmp
 .pytest_cache/
+mobile-ui/

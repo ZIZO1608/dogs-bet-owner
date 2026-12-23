@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}{{ title }}{% endblock %}
+{% block body %}
+<section class="card empty">
+  <svg class="icon"><use href="#i-alert"/></svg>
+  <h1>{{ title }}</h1>
+  <p>{{ text }}</p>
+  <p><a class="btn" href="/">العودة للرئيسية</a></p>
+</section>
+{% endblock %}
