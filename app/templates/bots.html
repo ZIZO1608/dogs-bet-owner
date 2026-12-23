@@ -22,7 +22,7 @@
         <td data-label="الحالة">{% set bs = bot_status(st) %}<span class="pill {{ bs[1] }}" title="{{ st }}">{{ bs[0] }}</span></td>
         <td class="n" data-label="اللاعبين">{{ (b.players or {})|length }}</td>
         <td data-label="الكاشير">{{ b.cashier_user or '—' }}</td>
-        <td data-label="أُنشئ">{{ b.created }}</td>
+        <td data-label="أُنشئ">{{ b.created|when }}</td>
         <td class="acts" data-label=""><div class="actions"><a class="btn ghost sm" href="/bots/{{ b.id }}">فتح</a></div></td>
       </tr>
       {% else %}

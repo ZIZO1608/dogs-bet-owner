@@ -9,17 +9,18 @@
   </div>
 </div>
 {% if request.query_params.get('saved') %}<div class="notice ok"><svg class="icon"><use href="#i-check"/></svg>تم الحفظ.</div>{% endif %}
+{% if request.query_params.get('bad') %}<div class="notice err" role="alert"><svg class="icon"><use href="#i-alert"/></svg>لم يتم الحفظ: يجب أن يكون الحد الأدنى أصغر من الأعلى، والرسوم بين 0 و 100%.</div>{% endif %}
 {% if rate_error %}<div class="notice err"><svg class="icon"><use href="#i-alert"/></svg>{{ rate_error }}</div>{% endif %}
 
 <div class="grid-2">
   <section class="card">
     <div class="card-head"><div><h2>سعر السوق السوري</h2><p>يتحدث تلقائياً كل 5 دقائق من الـ API.</p></div></div>
-    <div class="kpi-value">{{ "{:,.0f}".format(settings.syp_rate|float) }}<small>ل.س لكل 1 USD</small></div>
-    <p>بيع <b>{{ settings.rate_sell or settings.syp_rate }}</b> · شراء <b>{{ settings.rate_buy or '—' }}</b> · المستخدم: <b>{{ 'الشراء' if settings.rate_side == 'buy' else 'البيع' }}</b></p>
-    <p>آخر تحديث: {{ settings.rate_updated or 'لم يتم بعد' }}</p>
+    <div class="kpi-value">{{ settings.syp_rate|num }}<small>ل.س لكل 1 USD</small></div>
+    <p>بيع <b>{{ (settings.rate_sell or settings.syp_rate)|num }}</b> · شراء <b>{{ settings.rate_buy|num if settings.rate_buy else '—' }}</b> · المستخدم: <b>{{ 'الشراء' if settings.rate_side == 'buy' else 'البيع' }}</b></p>
+    <p>آخر تحديث: {% if settings.rate_updated %}{{ settings.rate_updated|when }}{% else %}لم يتم بعد{% endif %}</p>
     <form method="post" action="/prices/refresh" class="form-foot row-gap">
-      <button type="submit" name="side" value="sell">استخدم سعر البيع</button>
-      <button class="ghost" type="submit" name="side" value="buy">استخدم سعر الشراء</button>
+      <button {% if settings.rate_side == 'buy' %}class="ghost"{% endif %} type="submit" name="side" value="sell">استخدم سعر البيع</button>
+      <button {% if settings.rate_side != 'buy' %}class="ghost"{% endif %} type="submit" name="side" value="buy">استخدم سعر الشراء</button>
     </form>
   </section>
 
@@ -27,12 +28,12 @@
     <div class="card-head"><div><h2>الحدود والرسوم</h2><p>بالدولار</p></div></div>
     <form method="post" action="/prices">
       <div class="form-grid two">
-        <div class="field"><label for="p-mind">أدنى شحن</label><input id="p-mind" name="min_deposit" type="number" step="0.01" value="{{ settings.min_deposit }}"></div>
-        <div class="field"><label for="p-maxd">أعلى شحن</label><input id="p-maxd" name="max_deposit" type="number" step="0.01" value="{{ settings.max_deposit }}"></div>
-        <div class="field"><label for="p-minw">أدنى سحب</label><input id="p-minw" name="min_withdraw" type="number" step="0.01" value="{{ settings.min_withdraw }}"></div>
-        <div class="field"><label for="p-maxw">أعلى سحب</label><input id="p-maxw" name="max_withdraw" type="number" step="0.01" value="{{ settings.max_withdraw }}"></div>
+        <div class="field"><label for="p-mind">أدنى شحن</label><input id="p-mind" name="min_deposit" type="number" step="0.01" min="0" inputmode="decimal" required value="{{ settings.min_deposit }}"></div>
+        <div class="field"><label for="p-maxd">أعلى شحن</label><input id="p-maxd" name="max_deposit" type="number" step="0.01" min="0" inputmode="decimal" required value="{{ settings.max_deposit }}"></div>
+        <div class="field"><label for="p-minw">أدنى سحب</label><input id="p-minw" name="min_withdraw" type="number" step="0.01" min="0" inputmode="decimal" required value="{{ settings.min_withdraw }}"></div>
+        <div class="field"><label for="p-maxw">أعلى سحب</label><input id="p-maxw" name="max_withdraw" type="number" step="0.01" min="0" inputmode="decimal" required value="{{ settings.max_withdraw }}"></div>
       </div>
-      <label for="p-fee">رسوم السحب %</label><input id="p-fee" name="withdraw_fee" type="number" step="0.01" value="{{ settings.withdraw_fee }}">
+      <label for="p-fee">رسوم السحب %</label><input id="p-fee" name="withdraw_fee" type="number" step="0.01" min="0" inputmode="decimal" required value="{{ settings.withdraw_fee }}">
       <div class="form-foot row-gap"><button type="submit">حفظ لكل البوتات</button></div>
     </form>
   </section>

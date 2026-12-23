@@ -9,7 +9,7 @@
     <p class="sub">المبلغ يُخصم من رصيد اللاعب لحظة الطلب. «رفض وإرجاع» يعيده لرصيده.</p>
   </div>
   {% if counts.withdraws %}
-  <div class="top-actions"><span class="rate-chip">معلّق للدفع <b>{{ "{:,.2f}".format(pending_sum) }}$</b></span></div>
+  <div class="top-actions"><span class="rate-chip">معلّق للدفع <b>{{ (pending_sum)|usd }}</b></span></div>
   {% endif %}
 </div>
 
@@ -29,13 +29,13 @@
       {% for item in rows %}
       {% set w = item.row %}
       <tr>
-        <td class="primary" data-label="اللاعب">{{ w.player }}</td>
+        <td class="primary" data-label="اللاعب"><bdi>{{ w.player }}</bdi></td>
         <td data-label="البوت">{{ item.bot.name }}</td>
-        <td class="n" data-label="المبلغ">{{ "{:,.2f}".format((w.amount or 0)|float) }}$</td>
-        <td class="n" data-label="الرسوم">{{ "{:,.2f}".format((w.fee or 0)|float) }}$</td>
-        <td class="n" data-label="ادفع له"><b>{{ "{:,.2f}".format((w.net or 0)|float) }}$</b></td>
-        <td class="mono" data-label="إلى حساب">{{ w.destination }}</td>
-        <td data-label="الوقت">{{ w.time }}</td>
+        <td class="n" data-label="المبلغ">{{ (w.amount or 0)|usd }}</td>
+        <td class="n" data-label="الرسوم">{{ (w.fee or 0)|usd }}</td>
+        <td class="n" data-label="ادفع له"><b>{{ (w.net or 0)|usd }}</b></td>
+        <td data-label="إلى حساب"><span class="mono">{{ w.destination }}</span></td>
+        <td data-label="الوقت">{{ w.time|when }}</td>
         <td data-label="الحالة">
           <span class="pill {{ 'ok' if w.status == 'paid' else 'bad' if w.status == 'rejected' else 'warn' }}">{{ {'paid': 'مدفوع', 'rejected': 'مرفوض + مُعاد'}.get(w.status, 'معلّق') }}</span>
         </td>
@@ -51,7 +51,7 @@
               <button type="submit" class="danger sm" data-confirm="رفض السحب وإرجاع {{ "{:,.2f}".format((w.amount or 0)|float) }}$ لرصيد اللاعب؟">رفض وإرجاع</button>
             </form>
           </div>
-          {% elif w.decided_at %}<span class="meta">{{ w.decided_at }}</span>{% endif %}
+          {% elif w.decided_at %}<span class="meta">{{ w.decided_at|when }}</span>{% endif %}
         </td>
       </tr>
       {% else %}

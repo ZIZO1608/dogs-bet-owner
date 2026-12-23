@@ -20,6 +20,15 @@ Web panel for the owner and cashiers.
 
 Settings (limits, fee, rate, ShamCash secrets) are saved in `/app/data/settings.json` and survive restarts.
 
+## Support messages
+
+Messages players send from the bot's "الدعم" button appear on the bot's page, and the dashboard shows a notice
+until they are answered. The owner's reply is sent to the player on Telegram.
+
+## Tests
+
+`pip install -r requirements.txt pytest httpx && python -m pytest -q`
+
 ## Coolify
 
 - Domain: `wolf.ahmad-zaven.io`

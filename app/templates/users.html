@@ -16,7 +16,7 @@
 <form class="toolbar" method="get" action="/users" role="search">
   <div class="search">
     <svg class="icon"><use href="#i-search"/></svg>
-    <input type="search" name="q" value="{{ q }}" placeholder="ابحث بالاسم أو المعرّف أو Telegram ID" aria-label="بحث">
+    <input type="search" enterkeyhint="search" autocapitalize="none" name="q" value="{{ q }}" placeholder="ابحث بالاسم أو المعرّف أو Telegram ID" aria-label="بحث">
   </div>
   {% if bots|length > 1 %}
   <select name="bot" aria-label="البوت" onchange="this.form.submit()">
@@ -36,12 +36,12 @@
       {% set p = item.p %}
       <tr>
         <td class="primary" data-label="اللاعب">
-          {{ p.name or p.username }}
-          <span class="meta">@{{ p.username }} · <span class="mono">{{ item.key }}</span></span>
+          <bdi>{{ p.name or p.username }}</bdi>
+          <span class="meta"><bdi dir="ltr">@{{ p.username }}</bdi> · <span class="mono">{{ item.key }}</span></span>
         </td>
         <td data-label="البوت">{{ item.bot.name }}</td>
-        <td class="n" data-label="الرصيد"><b>{{ "{:,.2f}".format((p.balance or 0)|float) }}$</b></td>
-        <td class="n" data-label="مجموع الشحن">{{ "{:,.2f}".format(item.deposited) }}$ <span class="meta">{{ item.deposits }} عملية</span></td>
+        <td class="n" data-label="الرصيد"><b>{{ (p.balance or 0)|usd }}</b></td>
+        <td class="n" data-label="مجموع الشحن">{{ (item.deposited)|usd }} <span class="meta">{{ item.deposits }} عملية</span></td>
         <td class="n" data-label="الحسابات">{{ (p.accounts or [])|length }}</td>
         <td data-label="الحالة">{% if p.banned %}<span class="pill bad">موقوف</span>{% else %}<span class="pill ok">نشط</span>{% endif %}</td>
         <td class="acts" data-label="">
@@ -50,7 +50,7 @@
               <summary class="btn ghost sm">± تعديل الرصيد</summary>
               <form class="pop" method="post" action="/players/{{ item.bot.id }}/{{ item.key }}/adjust">
                 <input type="hidden" name="next" value="{{ here }}">
-                <input name="amount" type="number" step="0.01" required placeholder="+5 أو -2.5" aria-label="المبلغ">
+                <input name="amount" type="number" step="0.01" required placeholder="5 / -2.5" dir="ltr" aria-label="المبلغ (سالب للخصم)">
                 <input class="reason" name="reason" placeholder="السبب" aria-label="السبب">
                 <button type="submit" class="sm">حفظ</button>
               </form>

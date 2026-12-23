@@ -9,12 +9,15 @@
     <p class="sub">{{ 'ملخص اليوم لكل البوتات.' if is_owner else 'ملخص شحناتك اليوم.' }}</p>
   </div>
   <div class="top-actions hide-phone">
-    <span class="rate-chip">سعر الدولار <b>{{ "{:,.0f}".format(settings.syp_rate|float) }}</b> ل.س
+    <span class="rate-chip">سعر الدولار <b>{{ settings.syp_rate|num }}</b> ل.س
       {% if settings.rate_updated %}· {{ settings.rate_updated[11:16] or settings.rate_updated }}{% endif %}</span>
   </div>
 </div>
 
 {% if is_owner %}
+{% for b in d.per_bot if b.support %}
+<a class="notice info" href="/bots/{{ b.bot.id }}#support"><svg class="icon"><use href="#i-chat"/></svg><span>رسائل دعم بانتظار الرد (<b>{{ b.support }}</b>) في <bdi>{{ b.bot.name }}</bdi></span></a>
+{% endfor %}
 <div class="kpis">
   <div class="card kpi">
     <div class="kpi-top">شحن اليوم <span class="kpi-ico ok"><svg class="icon"><use href="#i-in"/></svg></span></div>
@@ -51,16 +54,16 @@
       <a class="list-item" href="{{ '/withdraws' if item.kind == 'withdraw' else '/deposits' }}">
         {% if item.kind == 'withdraw' %}
         <span class="ico kpi-ico info"><svg class="icon"><use href="#i-out"/></svg></span>
-        <div class="grow"><b>سحب · {{ r.player }}</b><span>{{ item.bot.name }} · {{ r.time }}</span></div>
-        <span class="amt">{{ money(r.net) }}$</span>
+        <div class="grow"><b>سحب · <bdi>{{ r.player }}</bdi></b><span><bdi>{{ item.bot.name }}</bdi> · {{ r.time|when }}</span></div>
+        <span class="amt">{{ r.net|usd }}</span>
         {% else %}
         <span class="ico kpi-ico {{ 'ok' if r.status == 'verified' else 'warn' }}"><svg class="icon"><use href="#i-in"/></svg></span>
         <div class="grow">
-          <b>شحن · {{ r.player }}</b>
-          <span>{{ item.bot.name if item.bot else 'يدوي · ' ~ r.cashier }} · {{ r.time }}
+          <b>شحن · <bdi>{{ r.player }}</bdi></b>
+          <span><bdi>{{ item.bot.name if item.bot else 'يدوي · ' ~ r.cashier }}</bdi> · {{ r.time|when }}
             {% if r.status == 'verified' %}· ✅ متحقق{% elif r.status == 'mismatch' %}· ⚠️ مبلغ أقل{% elif item.bot %}· ❓ غير متحقق{% endif %}</span>
         </div>
-        <span class="amt">{{ money(r.credit_usd if r.credit_usd is defined else r.amount) }}{{ '$' if (r.currency or 'USD') == 'USD' else ' ' ~ r.currency }}</span>
+        <span class="amt">{% if (r.currency or 'USD') == 'USD' %}{{ (r.credit_usd if r.credit_usd is defined else r.amount)|usd }}{% else %}<bdi dir="ltr">{{ r.amount|num }} {{ r.currency }}</bdi>{% endif %}</span>
         {% endif %}
       </a>
       {% endfor %}
@@ -103,10 +106,10 @@
           {% set bs = bot_status(st) %}<span class="pill {{ bs[1] }}" title="{{ st }}">{{ bs[0] }}</span>
         </td>
         <td class="n" data-label="اللاعبين">{{ b.players }}</td>
-        <td class="n" data-label="شحن اليوم">{{ money(b.today) }}$</td>
+        <td class="n" data-label="شحن اليوم">{{ b.today|usd }}</td>
         <td class="n" data-label="شحن معلّق">{% if b.pending_d %}<span class="pill brand">{{ b.pending_d }}</span>{% else %}0{% endif %}</td>
         <td class="n" data-label="سحب معلّق">{% if b.pending_w %}<span class="pill info">{{ b.pending_w }}</span>{% else %}0{% endif %}</td>
-        <td class="n" data-label="الأرصدة">{{ money(b.balances) }}$</td>
+        <td class="n" data-label="الأرصدة">{{ b.balances|usd }}</td>
       </tr>
       {% else %}
       <tr><td colspan="7" data-label=""><div class="empty">لا توجد بوتات بعد. <a class="ok" href="/bots/new">أنشئ أول بوت</a></div></td></tr>
@@ -126,7 +129,7 @@
       <tr>
         <td class="primary" data-label="الكاشير">{{ c.name }}</td>
         <td class="n" data-label="عمليات اليوم">{{ c.count }}</td>
-        <td class="n" data-label="مجموع اليوم">{{ money(c.sum) }}$</td>
+        <td class="n" data-label="مجموع اليوم">{{ c.sum|usd }}</td>
         <td class="n" data-label="معلّق">{% if c.pending %}<span class="pill brand">{{ c.pending }}</span>{% else %}0{% endif %}</td>
       </tr>
       {% else %}
@@ -157,9 +160,9 @@
     <div class="list">
       {% for r in cd.recent %}
       <div class="list-item">
-        <div class="grow"><b>{{ r.player }}</b><span class="mono">{{ r.tx_id }}</span></div>
+        <div class="grow"><b><bdi>{{ r.player }}</bdi></b><span class="mono">{{ r.tx_id }}</span></div>
         <span class="pill {{ 'ok' if r.status == 'approved' else 'bad' if r.status == 'rejected' else 'warn' }}">{{ {'approved': 'مقبول', 'rejected': 'مرفوض'}.get(r.status, 'معلّق') }}</span>
-        <span class="amt">{{ r.amount }} {{ r.currency }}</span>
+        <span class="amt"><bdi dir="ltr">{{ r.amount|num }} {{ r.currency }}</bdi></span>
       </div>
       {% endfor %}
     </div>
@@ -169,8 +172,8 @@
   </section>
   <section class="card">
     <div class="card-head"><div><h2>الأسعار</h2><p>يمكنك تعديل الحدود والرسوم</p></div></div>
-    <div class="kpi-value">{{ "{:,.0f}".format(settings.syp_rate|float) }}<small>ل.س / $</small></div>
-    <p>أدنى شحن {{ settings.min_deposit }} · أدنى سحب {{ settings.min_withdraw }} · رسوم السحب {{ settings.withdraw_fee }}%</p>
+    <div class="kpi-value">{{ settings.syp_rate|num }}<small>ل.س / $</small></div>
+    <p>أدنى شحن {{ settings.min_deposit|usd }} · أدنى سحب {{ settings.min_withdraw|usd }} · رسوم السحب {{ settings.withdraw_fee|num }}%</p>
     <p><a class="btn ghost" href="/prices">تعديل الأسعار</a></p>
   </section>
 </div>

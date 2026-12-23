@@ -13,6 +13,7 @@ from pathlib import Path
 from aiogram import Bot, Dispatcher
 from aiogram.filters import CommandStart
 from aiogram.types import FSInputFile, KeyboardButton, Message, ReplyKeyboardMarkup
+from aiogram.utils.token import TokenValidationError, validate_token
 
 log = logging.getLogger("dogs.runner")
 DATA = Path(os.getenv("DATA_DIR", "/app/data"))
@@ -30,6 +31,13 @@ LOGOS.mkdir(parents=True, exist_ok=True)
 _tasks: dict[str, asyncio.Task] = {}
 _bots: dict[str, Bot] = {}
 _store: dict = {}
+
+
+def token_ok(token: str) -> bool:
+    try:
+        return validate_token(token)
+    except TokenValidationError:
+        return False
 
 
 def bind(bots: dict) -> None:
@@ -451,6 +459,9 @@ async def start_bot(bot_id: str, info: dict) -> None:
     if not token or ":" not in token:
         info["status"] = "missing token"
         return
+    if not token_ok(token):
+        info["status"] = "error: invalid token"
+        return
     bot = Bot(token)
     _bots[bot_id] = bot
     dp = Dispatcher()
@@ -577,7 +588,7 @@ async def start_bot(bot_id: str, info: dict) -> None:
                 )
             else:
                 await message.answer(
-                    f"تم حفظ الطلب وسيراجعه المالك. التحقق: {reason}",
+                    "تم حفظ الطلب وسيراجعه المالك.",  # the technical reason is only for the owner's panel
                     reply_markup=menu(),
                 )
             return
@@ -626,7 +637,9 @@ async def start_bot(bot_id: str, info: dict) -> None:
         if step == "support":
             info.setdefault("support", [])
             info["support"].insert(0, {
+                "id": uuid.uuid4().hex[:8],
                 "player": player["username"],
+                "telegram_id": player["telegram_id"],
                 "text": text,
                 "time": datetime.now().strftime("%Y-%m-%d %H:%M"),
             })
@@ -688,5 +701,10 @@ async def start_bot(bot_id: str, info: dict) -> None:
 
 
 async def start_all(bots: dict) -> None:
-    for bot_id, info in bots.items():
-        await start_bot(bot_id, info)
+    for bot_id, info in list(bots.items()):
+        try:
+            await start_bot(bot_id, info)
+        except Exception as exc:  # one broken bot must not stop the others from starting
+            info["status"] = f"error: {exc}"
+            log.exception("Could not start bot %s", bot_id)
+

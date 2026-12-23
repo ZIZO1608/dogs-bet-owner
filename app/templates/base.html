@@ -6,10 +6,11 @@
   <meta name="theme-color" content="#0b0d12" media="(prefers-color-scheme: dark)">
   <meta name="theme-color" content="#f4f5f8" media="(prefers-color-scheme: light)">
   <title>{% block title %}Dogs Bet{% endblock %} · Dogs Bet</title>
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/panel.css?v=2">
+  <link rel="stylesheet" href="/static/panel.css?v=3">
 </head>
 <body>
 {% include "_icons.html" %}
@@ -23,18 +24,18 @@
       <div><b>Dogs Bet</b><span>لوحة التحكم</span></div>
     </a>
     <nav class="nav" aria-label="القائمة">
-      <a href="/" class="{{ 'active' if active == 'home' }}"><svg class="icon"><use href="#i-home"/></svg>الرئيسية</a>
-      <a href="/deposits" class="{{ 'active' if active == 'deposits' }}"><svg class="icon"><use href="#i-in"/></svg>الشحن{% if c.deposits %}<span class="badge">{{ c.deposits }}</span>{% endif %}</a>
+      <a href="/" {% if active == 'home' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-home"/></svg>الرئيسية</a>
+      <a href="/deposits" {% if active == 'deposits' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-in"/></svg>الشحن{% if c.deposits %}<span class="badge">{{ c.deposits }}</span>{% endif %}</a>
       {% if is_owner %}
-      <a href="/withdraws" class="{{ 'active' if active == 'withdraws' }}"><svg class="icon"><use href="#i-out"/></svg>السحب{% if c.withdraws %}<span class="badge">{{ c.withdraws }}</span>{% endif %}</a>
-      <a href="/users" class="{{ 'active' if active == 'users' }}"><svg class="icon"><use href="#i-users"/></svg>اللاعبين</a>
+      <a href="/withdraws" {% if active == 'withdraws' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-out"/></svg>السحب{% if c.withdraws %}<span class="badge">{{ c.withdraws }}</span>{% endif %}</a>
+      <a href="/users" {% if active == 'users' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-users"/></svg>اللاعبين</a>
       {% endif %}
       <div class="nav-label">الإعدادات</div>
-      <a href="/prices" class="{{ 'active' if active == 'prices' }}"><svg class="icon"><use href="#i-rate"/></svg>الأسعار والحدود</a>
+      <a href="/prices" {% if active == 'prices' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-rate"/></svg>الأسعار والحدود</a>
       {% if is_owner %}
-      <a href="/offers" class="{{ 'active' if active == 'offers' }}"><svg class="icon"><use href="#i-gift"/></svg>العروض والكوبونات</a>
-      <a href="/bots" class="{{ 'active' if active == 'bots' }}"><svg class="icon"><use href="#i-bot"/></svg>البوتات</a>
-      <a href="/settings" class="{{ 'active' if active == 'settings' }}"><svg class="icon"><use href="#i-key"/></svg>ShamCash</a>
+      <a href="/offers" {% if active == 'offers' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-gift"/></svg>العروض والكوبونات</a>
+      <a href="/bots" {% if active == 'bots' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-bot"/></svg>البوتات</a>
+      <a href="/settings" {% if active == 'settings' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-key"/></svg>ShamCash</a>
       {% endif %}
     </nav>
     <div class="side-foot">
@@ -53,7 +54,7 @@
         <div class="mark"><svg class="icon"><use href="#i-paw"/></svg></div>
         <b>Dogs Bet</b>
       </a>
-      {% if rate %}<span class="rate-chip">$1 = <b>{{ "{:,.0f}".format(rate|float) }}</b> ل.س</span>{% endif %}
+      {% if rate %}<span class="rate-chip">$1 = <b>{{ rate|num }}</b> ل.س</span>{% endif %}
     </header>
 
     <main class="main">
@@ -65,22 +66,22 @@
 {# ── Phone bottom tabs ── #}
 {% set more_active = active in ('prices', 'offers', 'bots', 'settings') %}
 <nav class="tabbar" aria-label="القائمة">
-  <a href="/" class="{{ 'active' if active == 'home' }}"><svg class="icon"><use href="#i-home"/></svg>الرئيسية</a>
-  <a href="/deposits" class="{{ 'active' if active == 'deposits' }}"><svg class="icon"><use href="#i-in"/></svg>الشحن{% if c.deposits %}<span class="badge">{{ c.deposits }}</span>{% endif %}</a>
+  <a href="/" {% if active == 'home' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-home"/></svg>الرئيسية</a>
+  <a href="/deposits" {% if active == 'deposits' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-in"/></svg>الشحن{% if c.deposits %}<span class="badge">{{ c.deposits }}</span>{% endif %}</a>
   {% if is_owner %}
-  <a href="/withdraws" class="{{ 'active' if active == 'withdraws' }}"><svg class="icon"><use href="#i-out"/></svg>السحب{% if c.withdraws %}<span class="badge">{{ c.withdraws }}</span>{% endif %}</a>
-  <a href="/users" class="{{ 'active' if active == 'users' }}"><svg class="icon"><use href="#i-users"/></svg>اللاعبين</a>
+  <a href="/withdraws" {% if active == 'withdraws' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-out"/></svg>السحب{% if c.withdraws %}<span class="badge">{{ c.withdraws }}</span>{% endif %}</a>
+  <a href="/users" {% if active == 'users' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-users"/></svg>اللاعبين</a>
   {% else %}
-  <a href="/prices" class="{{ 'active' if active == 'prices' }}"><svg class="icon"><use href="#i-rate"/></svg>الأسعار</a>
+  <a href="/prices" {% if active == 'prices' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-rate"/></svg>الأسعار</a>
   {% endif %}
   <details class="{{ 'active' if more_active }}">
     <summary><svg class="icon"><use href="#i-more"/></svg>المزيد</summary>
     <div class="more-menu">
       {% if is_owner %}
-      <a href="/prices" class="{{ 'active' if active == 'prices' }}"><svg class="icon"><use href="#i-rate"/></svg>الأسعار والحدود</a>
-      <a href="/offers" class="{{ 'active' if active == 'offers' }}"><svg class="icon"><use href="#i-gift"/></svg>العروض والكوبونات</a>
-      <a href="/bots" class="{{ 'active' if active == 'bots' }}"><svg class="icon"><use href="#i-bot"/></svg>البوتات</a>
-      <a href="/settings" class="{{ 'active' if active == 'settings' }}"><svg class="icon"><use href="#i-key"/></svg>ShamCash</a>
+      <a href="/prices" {% if active == 'prices' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-rate"/></svg>الأسعار والحدود</a>
+      <a href="/offers" {% if active == 'offers' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-gift"/></svg>العروض والكوبونات</a>
+      <a href="/bots" {% if active == 'bots' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-bot"/></svg>البوتات</a>
+      <a href="/settings" {% if active == 'settings' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-key"/></svg>ShamCash</a>
       {% endif %}
       <a href="/logout" class="out"><svg class="icon"><use href="#i-logout"/></svg>تسجيل الخروج</a>
     </div>
@@ -88,13 +89,26 @@
 </nav>
 <script>
   // Confirm before risky buttons. Text comes from data-confirm (HTML-escaped by Jinja), never from inline JS.
+  // Then block a second tap while the first one is still being sent (it would change a balance twice).
   document.addEventListener("submit", function (e) {
-    var b = e.submitter;
-    if (b && b.dataset.confirm && !window.confirm(b.dataset.confirm)) e.preventDefault();
+    var b = e.submitter, f = e.target;
+    if (f.method !== "post") return;
+    if (f.dataset.sent) { e.preventDefault(); return; }
+    if (b && b.dataset.confirm && !window.confirm(b.dataset.confirm)) { e.preventDefault(); return; }
+    f.dataset.sent = "1";
+    if (b) b.setAttribute("aria-busy", "true");
+  });
+  // Coming back with the browser's Back button: allow sending again.
+  window.addEventListener("pageshow", function () {
+    document.querySelectorAll("form[data-sent]").forEach(function (f) { delete f.dataset.sent; });
+    document.querySelectorAll("[aria-busy]").forEach(function (b) { b.removeAttribute("aria-busy"); });
   });
   // Close the phone "More" menu when tapping elsewhere.
   document.addEventListener("click", function (e) {
     document.querySelectorAll(".tabbar details[open]").forEach(function (d) { if (!d.contains(e.target)) d.removeAttribute("open"); });
+  });
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape") document.querySelectorAll(".tabbar details[open]").forEach(function (d) { d.removeAttribute("open"); });
   });
 </script>
 </body>

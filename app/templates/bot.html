@@ -8,12 +8,15 @@
     <p class="kicker"><a href="/bots">البوتات</a> / {{ bot.name }}</p>
     <h1>{{ bot.name }}</h1>
     <p class="sub">{% set bs = bot_status(st) %}<span class="pill {{ bs[1] }}" title="{{ st }}">{{ bs[0] }}</span>
-      · أُنشئ {{ bot.created }}</p>
+      · أُنشئ {{ bot.created|when }}</p>
   </div>
   <div class="top-actions"><a class="btn ghost" href="/bots">رجوع</a></div>
 </div>
 
 {% if request.query_params.get('saved') %}<div class="notice ok"><svg class="icon"><use href="#i-check"/></svg>تم الحفظ.</div>{% endif %}
+{% if request.query_params.get('bad') %}<div class="notice err" role="alert"><svg class="icon"><use href="#i-alert"/></svg>لم يتم الحفظ: يجب أن يكون الحد الأدنى أصغر من الأعلى، والرسوم بين 0 و 100%.</div>{% endif %}
+{% if request.query_params.get('replied') %}<div class="notice ok"><svg class="icon"><use href="#i-check"/></svg>وصل الرد إلى اللاعب.</div>{% endif %}
+{% if request.query_params.get('reply_err') %}<div class="notice err" role="alert"><svg class="icon"><use href="#i-alert"/></svg>لم يصل الرد. تأكد أن البوت يعمل وأن اللاعب لم يحظره.</div>{% endif %}
 {% if new_cashier %}
 <div class="notice warn"><svg class="icon"><use href="#i-alert"/></svg>
   <div>حساب الكاشير: <b>{{ new_cashier.user }}</b> / <b class="mono">{{ new_cashier.password }}</b><br>انسخ كلمة المرور الآن — لن تظهر مرة أخرى.</div>
@@ -23,8 +26,8 @@
 {% set players = (bot.players or {}).values()|list %}
 <div class="kpis">
   <div class="card kpi"><div class="kpi-top">اللاعبين <span class="kpi-ico"><svg class="icon"><use href="#i-users"/></svg></span></div><div class="kpi-value">{{ players|length }}</div><div class="kpi-foot"><a href="/users?bot={{ bot.id }}">عرض اللاعبين ←</a></div></div>
-  <div class="card kpi"><div class="kpi-top">الكاشير <span class="kpi-ico"><svg class="icon"><use href="#i-key"/></svg></span></div><div class="kpi-value" style="font-size:18px">{{ bot.cashier_user or '—' }}</div><div class="kpi-foot">كلمة المرور مخفية</div></div>
-  <div class="card kpi"><div class="kpi-top">سعر الدولار <span class="kpi-ico"><svg class="icon"><use href="#i-rate"/></svg></span></div><div class="kpi-value">{{ "{:,.0f}".format((bot.syp_rate or 0)|float) }}</div><div class="kpi-foot">بيع {{ bot.rate_sell or bot.syp_rate }} · من الـ API</div></div>
+  <div class="card kpi"><div class="kpi-top">الكاشير <span class="kpi-ico"><svg class="icon"><use href="#i-key"/></svg></span></div><div class="kpi-value name"><bdi>{{ bot.cashier_user or '—' }}</bdi></div><div class="kpi-foot">كلمة المرور مخفية</div></div>
+  <div class="card kpi"><div class="kpi-top">سعر الدولار <span class="kpi-ico"><svg class="icon"><use href="#i-rate"/></svg></span></div><div class="kpi-value">{{ (bot.syp_rate or 0)|num }}</div><div class="kpi-foot">بيع {{ (bot.rate_sell or bot.syp_rate)|num }} · من الـ API</div></div>
   <div class="card kpi"><div class="kpi-top">الإجراءات <span class="kpi-ico"><svg class="icon"><use href="#i-clock"/></svg></span></div><div class="kpi-value">{{ (bot.actions or [])|length }}</div><div class="kpi-foot">آخر 100 رسالة</div></div>
 </div>
 
@@ -52,10 +55,10 @@
       <tbody>
       {% for w in (bot.withdraws or [])[:50] if w.id %}
       <tr>
-        <td class="primary" data-label="اللاعب">{{ w.player }}<span class="meta">{{ w.time }}</span></td>
-        <td class="n" data-label="المبلغ">{{ "{:,.2f}".format((w.amount or 0)|float) }}$ <span class="meta">رسوم {{ "{:,.2f}".format((w.fee or 0)|float) }}$</span></td>
-        <td class="n" data-label="ادفع له"><b>{{ "{:,.2f}".format((w.net or 0)|float) }}$</b></td>
-        <td class="mono" data-label="إلى">{{ w.destination }}</td>
+        <td class="primary" data-label="اللاعب"><bdi>{{ w.player }}</bdi><span class="meta">{{ w.time|when }}</span></td>
+        <td class="n" data-label="المبلغ">{{ (w.amount or 0)|usd }} <span class="meta">رسوم {{ (w.fee or 0)|usd }}</span></td>
+        <td class="n" data-label="ادفع له"><b>{{ (w.net or 0)|usd }}</b></td>
+        <td data-label="إلى"><span class="mono">{{ w.destination }}</span></td>
         <td data-label="الحالة"><span class="pill {{ 'ok' if w.status == 'paid' else 'bad' if w.status == 'rejected' else 'warn' }}">{{ {'paid': 'مدفوع', 'rejected': 'مرفوض'}.get(w.status, 'معلّق') }}</span></td>
         <td class="acts" data-label="">
           {% if w.status == 'pending' %}
@@ -72,6 +75,26 @@
       </tbody>
     </table>
   </div>
+</section>
+
+<section class="card row-gap" id="support">
+  <div class="card-head"><div><h2>رسائل الدعم</h2><p>ما أرسله اللاعبون من زر «الدعم». الرد يصل للاعب داخل البوت.</p></div></div>
+  {% for m in (bot.support or [])[:30] %}
+  <article class="msg">
+    <div class="msg-head"><b><bdi>{{ m.player }}</bdi></b><span>{{ m.time|when }}</span></div>
+    <p dir="auto">{{ m.text }}</p>
+    {% if m.reply %}
+    <p class="msg-reply" dir="auto"><b>ردّك:</b> {{ m.reply }}</p>
+    {% elif m.id %}
+    <form class="msg-form" method="post" action="/bots/{{ bot.id }}/support/{{ m.id }}/reply">
+      <input name="text" required maxlength="2000" placeholder="اكتب الرد…" aria-label="الرد على {{ m.player }}" enterkeyhint="send" autocomplete="off">
+      <button type="submit">إرسال</button>
+    </form>
+    {% endif %}
+  </article>
+  {% else %}
+  <div class="empty"><svg class="icon"><use href="#i-chat"/></svg><div>لا توجد رسائل دعم.</div></div>
+  {% endfor %}
 </section>
 
 <form method="post" action="/bots/{{ bot.id }}/settings" class="row-gap">
@@ -95,13 +118,13 @@
     </section>
   </div>
   <section class="card row-gap">
-    <div class="card-head"><div><h2>الحدود والرسوم لهذا البوت</h2><p>سعر الدولار يأتي من الـ API: {{ bot.syp_rate }}</p></div></div>
+    <div class="card-head"><div><h2>الحدود والرسوم لهذا البوت</h2><p>سعر الدولار يأتي من الـ API: {{ bot.syp_rate|num }}</p></div></div>
     <div class="form-grid">
-      <div class="field"><label for="b-mind">أدنى شحن $</label><input id="b-mind" name="min_deposit" type="number" step="0.01" value="{{ bot.min_deposit }}"></div>
-      <div class="field"><label for="b-maxd">أعلى شحن $</label><input id="b-maxd" name="max_deposit" type="number" step="0.01" value="{{ bot.max_deposit }}"></div>
-      <div class="field"><label for="b-fee">رسوم السحب %</label><input id="b-fee" name="withdraw_fee" type="number" step="0.01" value="{{ bot.withdraw_fee }}"></div>
-      <div class="field"><label for="b-minw">أدنى سحب $</label><input id="b-minw" name="min_withdraw" type="number" step="0.01" value="{{ bot.min_withdraw }}"></div>
-      <div class="field"><label for="b-maxw">أعلى سحب $</label><input id="b-maxw" name="max_withdraw" type="number" step="0.01" value="{{ bot.max_withdraw }}"></div>
+      <div class="field"><label for="b-mind">أدنى شحن $</label><input id="b-mind" name="min_deposit" type="number" step="0.01" min="0" inputmode="decimal" required value="{{ bot.min_deposit }}"></div>
+      <div class="field"><label for="b-maxd">أعلى شحن $</label><input id="b-maxd" name="max_deposit" type="number" step="0.01" min="0" inputmode="decimal" required value="{{ bot.max_deposit }}"></div>
+      <div class="field"><label for="b-fee">رسوم السحب %</label><input id="b-fee" name="withdraw_fee" type="number" step="0.01" min="0" inputmode="decimal" required value="{{ bot.withdraw_fee }}"></div>
+      <div class="field"><label for="b-minw">أدنى سحب $</label><input id="b-minw" name="min_withdraw" type="number" step="0.01" min="0" inputmode="decimal" required value="{{ bot.min_withdraw }}"></div>
+      <div class="field"><label for="b-maxw">أعلى سحب $</label><input id="b-maxw" name="max_withdraw" type="number" step="0.01" min="0" inputmode="decimal" required value="{{ bot.max_withdraw }}"></div>
     </div>
   </section>
   <div class="form-foot row-gap"><button type="submit">حفظ الإعدادات</button></div>
@@ -124,7 +147,7 @@
       <thead><tr><th>الوقت</th><th>المستخدم</th><th>الإجراء</th></tr></thead>
       <tbody>
       {% for a in (bot.actions or [])[:30] %}
-      <tr><td data-label="الوقت">{{ a.time }}</td><td data-label="المستخدم">{{ a.user }}</td><td data-label="الإجراء">{{ a.text }}</td></tr>
+      <tr><td data-label="الوقت">{{ a.time|when }}</td><td data-label="المستخدم"><bdi>{{ a.user }}</bdi></td><td data-label="الإجراء"><bdi>{{ a.text }}</bdi></td></tr>
       {% else %}
       <tr><td colspan="3" data-label=""><div class="empty">لا توجد إجراءات بعد.</div></td></tr>
       {% endfor %}
