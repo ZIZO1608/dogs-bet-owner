@@ -30,6 +30,13 @@ ASK_ACCOUNT = "🎮 إلى أي حساب تريد الشحن؟ اختر من ا�
 PICK_ACCOUNT = "⚠️ اختر واحداً من حساباتك من الأزرار 👇"
 ACCOUNT_FIRST = "🎮 الشحن يصل مباشرة إلى حسابك على الموقع. اضغط «إنشاء حساب» أولاً، ثم اشحن."
 
+READING_BALANCE = "⏳ جارٍ قراءة رصيدك على الموقع…"
+TAKING_FROM_SITE = "⏳ جارٍ سحب المبلغ من حسابك على الموقع…"
+SITE_UNAVAILABLE = "😕 تعذر الوصول إلى حسابك على الموقع الآن. لم يُسحب أي مبلغ. حاول لاحقاً أو تواصل مع الدعم."
+SITE_WITHDRAW_UNCLEAR = (
+    "⏳ <b>طلب السحب قيد التأكد</b>\n\nلم يصلنا رد واضح من الموقع. ستتأكد الإدارة وسيصلك إشعار.\nلا ترسل الطلب مرة ثانية."
+)
+
 ASK_DESTINATION = "🏦 أرسل رقم حساب ShamCash الذي تريد استلام المبلغ عليه."
 BAD_DESTINATION = "⚠️ رقم الحساب غير صحيح. أرسله مرة أخرى."
 PRESS_CONFIRM = "اضغط «تأكيد» لإرسال طلب السحب، أو «إلغاء» للتراجع."
@@ -50,6 +57,7 @@ NEEDED = {
     "deposit_account": "اختر واحداً من حساباتك من الأزرار 👇",
     "deposit_amount": "أرسل المبلغ كرقم، مثل <code>50</code>",
     "deposit_tx": "لا أستطيع قراءة الإيصال من صورة. انسخ رقم العملية وأرسله كتابةً.",
+    "withdraw_source": "اختر من أين تريد السحب من الأزرار 👇",
     "withdraw_amount": "أرسل المبلغ كرقم، مثل <code>50</code>",
     "withdraw_dest": "أرسل رقم حساب ShamCash كتابةً.",
     "withdraw_confirm": PRESS_CONFIRM,
@@ -192,9 +200,28 @@ def _fee(info: dict) -> str:
     return f"{num(info.get('withdraw_fee'))}%"
 
 
-def withdraw_intro(info: dict, current: float, lo: float, hi: float, enough: bool) -> str:
+def _balance_of(account: str | None) -> str:
+    return f"رصيد <code>{esc(account)}</code> على الموقع" if account else "رصيدك"
+
+
+def ask_source(bot_balance: float) -> str:
+    return f"💸 <b>سحب</b>\n\nمن أين تريد السحب؟ اختر من الأزرار 👇\n\n💰 رصيد البوت: {usd(bot_balance)}"
+
+
+def site_withdraw_failed(not_enough: bool) -> str:
+    if not_enough:
+        return "⚠️ رصيدك على الموقع لم يعد يكفي. لم يُسحب أي مبلغ."
+    return "😕 <b>لم يتم السحب</b>\n\nالموقع لم يقبل سحب هذا المبلغ، ولم يُسحب شيء من حسابك. تواصل مع «الدعم»."
+
+
+def site_withdraw_kept(transfer: dict, new_balance: float, error: str) -> str:
+    return (f"ℹ️ خرج {usd(transfer['amount'])} من حسابك على الموقع وأصبح في رصيد البوت، لكن لم يُسجل طلب السحب.\n{error}\n\n"
+            f"💰 رصيد البوت الآن: <b>{usd(new_balance)}</b>")
+
+
+def withdraw_intro(info: dict, current: float, lo: float, hi: float, enough: bool, account: str | None = None) -> str:
     end = "أرسل مبلغ السحب بالدولار." if enough else "⚠️ رصيدك لا يكفي للسحب الآن."
-    return (f"💸 <b>سحب</b>\n\n💰 رصيدك: <b>{usd(current)}</b>\n📏 الحدود: {limits(lo, hi)}\n"
+    return (f"💸 <b>سحب</b>\n\n💰 {_balance_of(account)}: <b>{usd(current)}</b>\n📏 الحدود: {limits(lo, hi)}\n"
             f"🧾 الرسوم: {_fee(info)}\n\n{end}")
 
 
@@ -202,8 +229,9 @@ def low_balance(current: float) -> str:
     return f"⚠️ رصيدك غير كافٍ. رصيدك: {usd(current)}"
 
 
-def confirm_withdraw(info: dict, current: float, amount: float, fee: float, net: float, dest: str, lo: float, hi: float) -> str:
-    return (f"🔎 <b>راجع طلب السحب</b>\n\n💰 رصيدك: {usd(current)}\n📏 الحدود: {limits(lo, hi)}\n\n"
+def confirm_withdraw(info: dict, current: float, amount: float, fee: float, net: float, dest: str, lo: float, hi: float,
+                     account: str | None = None) -> str:
+    return (f"🔎 <b>راجع طلب السحب</b>\n\n💰 {_balance_of(account)}: {usd(current)}\n📏 الحدود: {limits(lo, hi)}\n\n"
             f"💵 المبلغ: {usd(amount)}\n🧾 الرسوم ({_fee(info)}): {usd(fee)}\n📬 يصلك: <b>{usd(net)}</b>\n"
             f"🏦 إلى: <code>{esc(dest)}</code>\n\nتأكد من رقم الحساب ثم اضغط «تأكيد».")
 
@@ -214,7 +242,7 @@ def withdraw_changed() -> str:
 
 def withdraw_saved(row: dict, new_balance: float) -> str:
     return (f"✅ <b>تم تسجيل طلب السحب</b>\n\nرقم الطلب: <code>{row['id']}</code>\n📬 يصلك: <b>{usd(row['net'])}</b>\n"
-            f"💰 رصيدك الآن: {usd(new_balance)}\n\n⏳ سيصلك إشعار عند الدفع.")
+            f"💰 رصيدك في البوت: {usd(new_balance)}\n\n⏳ سيصلك إشعار عند الدفع.")
 
 
 def withdraw_paid(row: dict) -> str:
@@ -223,7 +251,7 @@ def withdraw_paid(row: dict) -> str:
 
 
 def withdraw_rejected(row: dict, new_balance: float | None) -> str:
-    text = f"❌ <b>تم رفض السحب</b>\n\nأُعيد {usd(row.get('amount'))} إلى رصيدك."
+    text = f"❌ <b>تم رفض السحب</b>\n\nأُعيد {usd(row.get('amount'))} إلى رصيدك في البوت."
     return text + (f"\n💰 رصيدك الآن: <b>{usd(new_balance)}</b>" if new_balance is not None else "")
 
 
@@ -231,7 +259,7 @@ def withdraw_rejected(row: dict, new_balance: float | None) -> str:
 
 
 def history(rows: list[tuple[str, dict]], transfers: dict[str, dict]) -> str:
-    """rows: ("deposit" | "withdraw", row), newest first. transfers: by deposit id."""
+    """rows: ("deposit" | "withdraw" | "site_withdraw", row), newest first. transfers: by deposit id."""
     blocks = []
     for kind, row in rows:
         if kind == "deposit":
@@ -240,6 +268,8 @@ def history(rows: list[tuple[str, dict]], transfers: dict[str, dict]) -> str:
             status += {"sent": " · 🎮 وصل للموقع", "unclear": " · ⏳ التحويل قيد التأكد"}.get(moved, "")
             amount = row.get("credited") if row.get("status") == "approved" else row.get("amount")
             blocks.append(f"⬇️ شحن <b>{usd(row.get('amount') if amount is None else amount)}</b> · {status}\n{ltr(row.get('time'))}")
+        elif kind == "site_withdraw":
+            blocks.append(f"⬆️ سحب من الموقع <b>{usd(row['amount'])}</b> · ⏳ قيد التأكد\n{ltr(row.get('time'))}")
         else:
             status = WITHDRAW_STATUS.get(row.get("status"), "⏳ قيد التنفيذ")
             blocks.append(f"⬆️ سحب <b>{usd(row.get('amount'))}</b> (يصلك {usd(row.get('net'))}) · {status}\n{ltr(row.get('time'))}")
@@ -271,15 +301,21 @@ def owner_deposit(player: dict, row: dict) -> str:
             f"🧾 رقم العملية: <code>{esc(row['tx_id'])}</code>\n{check}\n\nوافق أو ارفض من لوحة التحكم.")
 
 
-def owner_withdraw(player: dict, row: dict) -> str:
+def owner_withdraw(player: dict, row: dict, account: str | None = None) -> str:
+    source = f"🎮 خرج المبلغ من حسابه على المنصة: <code>{esc(account)}</code>\n" if account else ""
     return (f"🔔 <b>طلب سحب جديد</b>\n\n{_who(player)}\n📬 ادفع له: <b>{usd(row['net'])}</b>\n"
-            f"💵 المبلغ {usd(row['amount'])} · الرسوم {usd(row['fee'])}\n🏦 إلى: <code>{esc(row['destination'])}</code>\n\n"
+            f"💵 المبلغ {usd(row['amount'])} · الرسوم {usd(row['fee'])}\n🏦 إلى: <code>{esc(row['destination'])}</code>\n{source}\n"
             "بعد الدفع اضغط «تم الدفع» في لوحة التحكم.")
 
 
 def owner_transfer(transfer: dict) -> str:
     head = (f"👤 {esc(transfer['player'])} · <code>{transfer['telegram_id']}</code>\n🎮 الحساب: <code>{esc(transfer['account'])}</code>\n"
             f"💵 {usd(transfer['amount'])}\n📝 {esc(str(transfer.get('reason'))[:400])}")
+    if transfer.get("direction") == "in":
+        if transfer["status"] == "failed":
+            return f"❌ <b>المنصة لم تقبل سحباً من حساب لاعب</b>\n\n{head}\n\nلم يتحرك أي مبلغ، وتم إبلاغ اللاعب."
+        return (f"⚠️ <b>سحب من المنصة غير مؤكد</b>\n\n{head}\n\nافحص رصيد اللاعب على المنصة، ثم اختر من صفحة البوت: "
+                "«خرج المبلغ» أو «لم يخرج».\nلا تدفع للاعب قبل الفحص.")
     if transfer["status"] == "failed":
         return f"❌ <b>لم يصل الشحن إلى المنصة</b>\n\n{head}\n\nلم يخرج أي مبلغ، وبقي في رصيد اللاعب بالبوت. يمكنك الإعادة من صفحة البوت."
     return (f"⚠️ <b>تحويل غير مؤكد</b>\n\n{head}\n\nافحص رصيد اللاعب على المنصة، ثم اختر من صفحة البوت: «وصل» أو «لم يصل».\n"

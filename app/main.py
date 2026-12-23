@@ -31,9 +31,11 @@ from app.runner import (
     _money,
     apply_deposit_bonus,
     archive_bot,
+    announce_site_withdraw,
     begin_transfer,
     bind,
     close_interrupted_transfers,
+    finish,
     load_bots,
     load_deposits,
     load_offers,
@@ -44,6 +46,7 @@ from app.runner import (
     save_bots,
     save_deposits,
     save_offers,
+    settle_site_withdraw,
     start_all,
     start_bot,
     stop_bot,
@@ -801,17 +804,6 @@ def _find(rows: list, row_id: str) -> dict | None:
     return next((r for r in rows or [] if r.get("id") == row_id), None)
 
 
-_running: set[asyncio.Task] = set()
-
-
-async def _finish(work) -> None:
-    """Wait for it, but let it run to the end even if the owner closes the page."""
-    task = asyncio.create_task(work)
-    _running.add(task)
-    task.add_done_callback(_running.discard)
-    await asyncio.shield(task)
-
-
 @app.post("/bots/{bot_id}/transfers/{transfer_id}/{action}")
 async def decide_transfer(request: Request, bot_id: str, transfer_id: str, action: str):
     """arrived / refund: the owner checked an unclear transfer. retry: send a failed one again."""
@@ -827,7 +819,16 @@ async def decide_transfer(request: Request, bot_id: str, transfer_id: str, actio
     player = (info.get("players") or {}).get(str(transfer["telegram_id"]))
     telegram_id = int(transfer["telegram_id"])
     # As everywhere: the status changes before any await, so a double click does nothing.
-    if action == "arrived" and transfer["status"] == "unclear":
+    if transfer.get("direction") == "in":
+        if transfer["status"] == "unclear" and action == "arrived" and player:
+            withdraw, error = settle_site_withdraw(info, transfer)
+            save_bots(BOTS)
+            await announce_site_withdraw(bot_id, info, transfer, withdraw, error)
+        elif transfer["status"] == "unclear" and action == "refund":
+            refund_transfer(info, transfer, "refunded")
+            save_bots(BOTS)
+            await notify(bot_id, telegram_id, texts.site_withdraw_failed(False))
+    elif action == "arrived" and transfer["status"] == "unclear":
         transfer["status"] = "sent"
         save_bots(BOTS)
         await notify(bot_id, telegram_id, texts.transfer_arrived(transfer))
@@ -842,12 +843,12 @@ async def decide_transfer(request: Request, bot_id: str, transfer_id: str, actio
         transfer["status"] = "retried"
         save_bots(BOTS)
 
-        async def finish():
+        async def work():
             await run_transfer(bot_id, info, again)
             if again["status"] == "sent":
                 await notify(bot_id, telegram_id, texts.transfer_arrived(again))
 
-        await _finish(finish())
+        await finish(work())
     return RedirectResponse(f"{back}#transfers", status_code=303)
 
 
@@ -891,13 +892,13 @@ async def approve_bot_deposit(request: Request, bot_id: str, deposit_id: str, ne
         transfer = begin_transfer(info, player, credit + bonus, row.get("site_account"), deposit_id)
         save_bots(BOTS)
 
-        async def finish():
+        async def work():
             if transfer:
                 await run_transfer(bot_id, info, transfer)
             await notify(bot_id, int(row.get("telegram_id") or 0),
                          texts.deposit_approved(credit, bonus, player["balance"] if player is not None else None, transfer))
 
-        await _finish(finish())
+        await finish(work())
     return RedirectResponse(_safe_next(next, f"/bots/{bot_id}"), status_code=303)
 
 

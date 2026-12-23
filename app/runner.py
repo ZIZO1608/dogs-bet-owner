@@ -477,7 +477,7 @@ def withdraw_quote(info: dict, amount: float) -> tuple[float, float]:
     return fee, _money(amount - fee)
 
 
-def hold_withdraw(info: dict, player: dict, amount: float, destination: str) -> tuple[dict | None, str]:
+def hold_withdraw(info: dict, player: dict, amount: float, destination: str, fee: float | None = None) -> tuple[dict | None, str]:
     """Validate limits/balance and take the money out of the player's balance immediately.
     Returns (row, error_message)."""
     lo, hi = _withdraw_limits(info)
@@ -486,7 +486,9 @@ def hold_withdraw(info: dict, player: dict, amount: float, destination: str) -> 
     balance = _money(player.get("balance"))
     if amount > balance:
         return None, texts.low_balance(balance)
-    fee, net = withdraw_quote(info, amount)
+    if fee is None:  # a platform withdrawal passes the fee the player confirmed
+        fee, _ = withdraw_quote(info, amount)
+    net = _money(amount - fee)
     player["balance"] = _money(balance - amount)
     row = {
         "id": uuid.uuid4().hex[:8],
@@ -503,11 +505,14 @@ def hold_withdraw(info: dict, player: dict, amount: float, destination: str) -> 
     return row, ""
 
 
-# ── Approved deposits → the player's account on the platform ──────────────────
+# ── Money between the bot and the player's account on the platform ────────────
+#
+# Approved deposits go out. Withdrawals from a platform account come in (transfer["direction"] == "in") and become a
+# normal withdrawal request once the money has left the platform.
 #
 # transfer["status"]: sending → sent
-#                             → failed   nothing moved, the money is back in the bot balance
-#                             → unclear  the owner checks the platform: "sent" or "refunded"
+#                             → failed   nothing moved
+#                             → unclear  the owner checks the platform: "sent" or "refunded" (= it never moved)
 # "retried" = a failed one the owner sent again (as a new transfer). Nothing is ever sent again by itself.
 
 
@@ -544,11 +549,84 @@ def begin_transfer(info: dict, player: dict | None, amount: float, account: str 
     return transfer
 
 
+def begin_site_withdraw(info: dict, player: dict, account: str, amount: float, fee: float, destination: str) -> dict:
+    """Recorded (and saved by the caller) before asking the platform. No balance changes yet."""
+    transfer = {
+        "id": uuid.uuid4().hex[:8],
+        "direction": "in",
+        "player": player["username"],
+        "telegram_id": player["telegram_id"],
+        "account": account,
+        "amount": _money(amount),
+        "fee": fee,
+        "destination": destination,
+        "status": "sending",
+        "time": now_local().strftime("%Y-%m-%d %H:%M"),
+    }
+    info.setdefault("transfers", []).insert(0, transfer)
+    return transfer
+
+
+def settle_site_withdraw(info: dict, transfer: dict) -> tuple[dict | None, str]:
+    """The money left the platform: put it in the bot balance and hold it as a withdrawal request, in one go.
+    If the limits changed meanwhile there is no request, and the money stays in the bot balance."""
+    player = info["players"][str(transfer["telegram_id"])]
+    player["balance"] = _money(_money(player.get("balance")) + transfer["amount"])
+    transfer["status"] = "sent"
+    return hold_withdraw(info, player, transfer["amount"], transfer["destination"], transfer["fee"])
+
+
+async def announce_site_withdraw(bot_id: str, info: dict, transfer: dict, row: dict | None, error: str) -> None:
+    player = info["players"][str(transfer["telegram_id"])]
+    if row is None:
+        text = texts.site_withdraw_kept(transfer, _money(player["balance"]), error)
+    else:
+        text = texts.withdraw_saved(row, _money(player["balance"]))
+    await notify(bot_id, int(transfer["telegram_id"]), text, menu())
+    if row:
+        await notify_owner(bot_id, texts.owner_withdraw(player, row, transfer["account"]))
+
+
 def refund_transfer(info: dict, transfer: dict, status: str) -> None:
+    """The money never reached (or never left) the platform."""
     player = (info.get("players") or {}).get(str(transfer["telegram_id"]))
-    if player is not None:
+    if player is not None and transfer.get("direction") != "in":  # "in" never touched the bot balance
         player["balance"] = _money(_money(player.get("balance")) + transfer["amount"])
     transfer["status"] = status
+
+
+_running: set[asyncio.Task] = set()
+
+
+async def finish(work) -> None:
+    """Wait for it, but let it run to the end even if the page is closed or the bot is restarted from the panel."""
+    task = asyncio.create_task(work)
+    _running.add(task)
+    task.add_done_callback(_running.discard)
+    await asyncio.shield(task)
+
+
+async def run_site_withdraw(bot_id: str, info: dict, transfer: dict) -> None:
+    """Take the money from the platform once, then tell the player and the owner how it ended."""
+    try:
+        await asyncio.to_thread(agent.take_from_player, info, transfer["account"], transfer["amount"],
+                                f"bot {transfer['id']}")
+    except agent.Refused as exc:
+        transfer.update(status="failed", reason=str(exc))
+        save_bots(_store)
+        await notify(bot_id, int(transfer["telegram_id"]), texts.site_withdraw_failed(isinstance(exc, agent.NotEnough)), menu())
+        if not isinstance(exc, agent.NotEnough):
+            await notify_owner(bot_id, texts.owner_transfer(transfer))
+        return
+    except Exception as exc:
+        transfer.update(status="unclear", reason=str(exc))
+        save_bots(_store)
+        await notify(bot_id, int(transfer["telegram_id"]), texts.SITE_WITHDRAW_UNCLEAR, menu())
+        await notify_owner(bot_id, texts.owner_transfer(transfer))
+        return
+    row, error = settle_site_withdraw(info, transfer)
+    save_bots(_store)
+    await announce_site_withdraw(bot_id, info, transfer, row, error)
 
 
 async def run_transfer(bot_id: str, info: dict, transfer: dict) -> None:
@@ -579,13 +657,13 @@ async def close_interrupted_transfers(interrupted: list[dict]) -> None:
         await notify_owner(bot_id, texts.owner_transfer(transfer))
 
 
-async def notify(bot_id: str, telegram_id: int, text: str) -> bool:
+async def notify(bot_id: str, telegram_id: int, text: str, keyboard: ReplyKeyboardMarkup | None = None) -> bool:
     """text is Telegram HTML: build it with app.texts, which escapes what people typed."""
     bot = _bots.get(bot_id)
     if not bot:
         return False
     try:
-        await bot.send_message(telegram_id, text)
+        await bot.send_message(telegram_id, text, reply_markup=keyboard)
         return True
     except Exception as exc:
         log.warning("notify failed: %s", exc)
@@ -671,6 +749,8 @@ class Chat:
             return confirm_kb()
         if step == "deposit_account":
             return _keyboard(*([name] for name in site_accounts(self.player)[-30:]), ["❌ إلغاء"])
+        if step == "withdraw_source":
+            return _keyboard([f"💰 {BOT_BALANCE}"], *([name] for name in site_accounts(self.player)[-30:]), ["❌ إلغاء"])
         return cancel_kb()
 
     async def ask(self, text: str, step: str, **data) -> None:
@@ -687,6 +767,9 @@ class Chat:
 
     async def done(self, text: str) -> None:
         await self.message.answer(text, reply_markup=menu())
+
+
+BOT_BALANCE = "رصيد البوت"
 
 
 # Main menu buttons
@@ -710,7 +793,10 @@ async def show_balance(chat: Chat) -> None:
 
 
 def player_history(info: dict, telegram_id: int, limit: int = 10) -> list[tuple[str, dict]]:
-    rows = [
+    # A platform withdrawal has no request row until the money has left the platform.
+    rows = [("site_withdraw", t) for t in info.get("transfers") or []
+            if t.get("direction") == "in" and t["status"] in ("sending", "unclear") and str(t["telegram_id"]) == str(telegram_id)]
+    rows += [
         (kind, row)
         for kind, key in (("deposit", "bot_deposits"), ("withdraw", "withdraws"))
         for row in info.get(key) or []
@@ -722,7 +808,8 @@ def player_history(info: dict, telegram_id: int, limit: int = 10) -> list[tuple[
 
 async def show_history(chat: Chat) -> None:
     rows = player_history(chat.info, chat.user_id)
-    transfers = {t.get("deposit_id"): t for t in reversed(chat.info.get("transfers") or [])}  # newest one wins
+    transfers = {t.get("deposit_id"): t for t in reversed(chat.info.get("transfers") or [])
+                 if t.get("direction") != "in"}  # newest one wins
     await chat.done(texts.history(rows, transfers) if rows else texts.NO_HISTORY)
 
 
@@ -749,10 +836,37 @@ async def ask_deposit_amount(chat: Chat, account: str | None) -> None:
 
 
 async def start_withdraw(chat: Chat) -> None:
+    accounts = site_accounts(chat.player) if auto_transfer_on(chat.info) else []
+    if len(accounts) == 1 and chat.balance <= 0:
+        await withdraw_from_site(chat, accounts[0])
+    elif accounts:
+        await chat.ask(texts.ask_source(chat.balance), "withdraw_source")
+    else:
+        await withdraw_from_bot(chat)
+
+
+async def withdraw_from_bot(chat: Chat) -> None:
     lo, hi = _withdraw_limits(chat.info)
     enough = chat.balance > 0 and chat.balance >= lo
     intro = texts.withdraw_intro(chat.info, chat.balance, lo, hi, enough)
     await (chat.ask(intro, "withdraw_amount") if enough else chat.done(intro))
+
+
+async def withdraw_from_site(chat: Chat, account: str) -> None:
+    chat.end()
+    await chat.done(texts.READING_BALANCE)
+    try:
+        current = await asyncio.to_thread(agent.player_balance, chat.info, account)
+    except Exception:
+        log.warning("could not read a platform balance", exc_info=True)
+        await chat.done(texts.SITE_UNAVAILABLE)
+        return
+    if chat.state:  # the player started something else while waiting
+        return
+    lo, hi = _withdraw_limits(chat.info)
+    enough = current > 0 and current >= lo
+    intro = texts.withdraw_intro(chat.info, current, lo, hi, enough, account)
+    await (chat.ask(intro, "withdraw_amount", account=account, current=current) if enough else chat.done(intro))
 
 
 async def start_coupon(chat: Chat) -> None:
@@ -854,6 +968,16 @@ async def step_deposit_tx(chat: Chat) -> None:
     await notify_owner(chat.bot_id, texts.owner_deposit(player, row))
 
 
+async def step_withdraw_source(chat: Chat) -> None:
+    if button(chat.text) == BOT_BALANCE:
+        await withdraw_from_bot(chat)
+        return
+    if chat.text not in site_accounts(chat.player):
+        await chat.retry(texts.PICK_ACCOUNT)
+        return
+    await withdraw_from_site(chat, chat.text)
+
+
 async def step_withdraw_amount(chat: Chat) -> None:
     amount = parse_amount(chat.text)
     if amount is None:
@@ -863,16 +987,25 @@ async def step_withdraw_amount(chat: Chat) -> None:
     if amount <= 0 or amount < lo or amount > hi:
         await chat.retry(texts.out_of_limits(lo, hi))
         return
-    if amount > chat.balance:
-        await chat.retry(texts.low_balance(chat.balance))
+    source = _source(chat)
+    current = source.get("current", chat.balance)
+    if amount > current:
+        await chat.retry(texts.low_balance(current))
         return
-    await chat.ask(texts.ASK_DESTINATION, "withdraw_dest", amount=amount)
+    await chat.ask(texts.ASK_DESTINATION, "withdraw_dest", amount=amount, **source)
+
+
+def _source(chat: Chat) -> dict:
+    """The platform account being withdrawn from and its balance when the player chose it. Empty = bot balance."""
+    return {k: chat.state[k] for k in ("account", "current") if chat.state.get("account")}
 
 
 async def ask_withdraw_confirm(chat: Chat, amount: float, dest: str, intro: str = "") -> None:
     fee, net = withdraw_quote(chat.info, amount)
-    summary = texts.confirm_withdraw(chat.info, chat.balance, amount, fee, net, dest, *_withdraw_limits(chat.info))
-    await chat.ask(f"{intro}\n\n{summary}".strip(), "withdraw_confirm", amount=amount, destination=dest, net=net)
+    source = _source(chat)
+    summary = texts.confirm_withdraw(chat.info, source.get("current", chat.balance), amount, fee, net, dest,
+                                     *_withdraw_limits(chat.info), source.get("account"))
+    await chat.ask(f"{intro}\n\n{summary}".strip(), "withdraw_confirm", amount=amount, destination=dest, net=net, **source)
 
 
 async def step_withdraw_dest(chat: Chat) -> None:
@@ -889,11 +1022,22 @@ async def step_withdraw_confirm(chat: Chat) -> None:
         return
     amount, dest, shown_net = (chat.state.get(k) for k in ("amount", "destination", "net"))
     amount = _money(amount)
-    if withdraw_quote(chat.info, amount)[1] != shown_net:  # never charge a fee the player didn't see
+    account = chat.state.get("account")
+    fee, net = withdraw_quote(chat.info, amount)
+    if net != shown_net:  # never charge a fee the player didn't see
         await ask_withdraw_confirm(chat, amount, dest, texts.withdraw_changed())
         return
     # No await between here and save_bots, so a double tap can't create two withdrawals.
     chat.end()
+    if account:
+        lo, hi = _withdraw_limits(chat.info)
+        if not auto_transfer_on(chat.info) or not lo <= amount <= hi:  # changed in the panel meanwhile
+            await chat.done(texts.SITE_UNAVAILABLE if lo <= amount <= hi else texts.out_of_limits(lo, hi))
+            return
+        transfer = begin_site_withdraw(chat.info, chat.player, account, amount, fee, dest)
+        save_bots(_store)
+        await finish(_site_withdraw(chat, transfer))
+        return
     row, error = hold_withdraw(chat.info, chat.player, amount, dest)  # re-checks limits and balance
     if row is None:
         await chat.done(error)
@@ -901,6 +1045,14 @@ async def step_withdraw_confirm(chat: Chat) -> None:
     save_bots(_store)
     await chat.done(texts.withdraw_saved(row, chat.balance))
     await notify_owner(chat.bot_id, texts.owner_withdraw(chat.player, row))
+
+
+async def _site_withdraw(chat: Chat, transfer: dict) -> None:
+    try:
+        await chat.done(texts.TAKING_FROM_SITE)
+    except Exception:  # a lost "please wait" must not leave the transfer hanging
+        log.warning("could not send the waiting message")
+    await run_site_withdraw(chat.bot_id, chat.info, transfer)
 
 
 async def step_coupon(chat: Chat) -> None:
@@ -927,7 +1079,7 @@ async def step_support(chat: Chat) -> None:
 
 STEPS = {
     "account_user": step_account_user, "deposit_account": step_deposit_account, "deposit_amount": step_deposit_amount, "deposit_tx": step_deposit_tx,
-    "withdraw_amount": step_withdraw_amount, "withdraw_dest": step_withdraw_dest,
+    "withdraw_source": step_withdraw_source, "withdraw_amount": step_withdraw_amount, "withdraw_dest": step_withdraw_dest,
     "withdraw_confirm": step_withdraw_confirm, "coupon": step_coupon, "support": step_support,
 }
 _last_album: dict[int, str] = {}

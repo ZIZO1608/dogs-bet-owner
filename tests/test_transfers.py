@@ -19,7 +19,7 @@ class Platform:
     def __init__(self):
         self.mode, self.token, self.calls, self.received = "ok", 0, [], []
         self.players = {"dog_1": "501", "dog_12": "502", "cat_1": "503"}
-        self.currency = "USD"
+        self.currency, self.balance = "USD", 3
         platform = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -58,12 +58,13 @@ class Platform:
             like = body["filter"]["userName"]["value"].lower()
             return 200, {"result": {"records": [{"playerId": i, "username": u} for u, i in self.players.items() if like in u]}}
         if name == "getPlayerBalanceById":
-            return 200, {"result": [{"balance": 3, "currencyCode": self.currency, "main": True}]}
+            return 200, {"result": [{"balance": self.balance, "currencyCode": self.currency, "main": True}]}
         if name == "getAgentAllWallets":
             return 200, {"result": [{"currencyCode": "USD", "availability": "250.00"}]}
         if name == "registerPlayer":
             return 200, {"result": 1}
-        assert name == "depositToPlayer"
+        assert name in ("depositToPlayer", "withdrawFromPlayer")
+        assert (body["amount"] < 0) == (name == "withdrawFromPlayer")
         if self.mode == "refused":
             return 422, error
         if self.mode == "refused200":
@@ -255,3 +256,123 @@ def test_only_the_owner_decides_transfers(site):
     c.post(f"/bots/b1/transfers/{site.info['transfers'][0]['id']}/refund")
     c.post("/bots/b1/agent/test")
     assert site.info["transfers"][0]["status"] == "unclear" and "getAgentAllWallets" not in site.calls
+
+
+# ── withdrawals from the platform ─────────────────────────────────────────────
+
+
+@pytest.fixture
+def rich(site):
+    """300$ on the platform, nothing in the bot. confirm() walks to the summary for 50$."""
+    site.balance, site.player["balance"] = 300, 0.0
+
+    def to_confirm(*first):
+        for text in (*first, "50"):
+            site.tg.say(text)
+        return site.tg.say("ACC-1234")
+
+    site.to_confirm = to_confirm
+    return site
+
+
+def test_withdraw_from_platform_becomes_a_normal_request(rich):
+    intro = rich.tg.say("سحب")  # one account and an empty bot balance: no question
+    assert "300$" in intro and "dog_1" in intro
+    summary = rich.to_confirm()
+    assert "dog_1" in summary and "300$" in summary and "<b>45$</b>" in summary
+    assert rich.received == [] and rich.info["withdraws"] == []
+    assert "تم تسجيل" in rich.tg.say("✅ تأكيد")
+    assert [(b["playerId"], b["amount"], b["currencyCode"]) for b in rich.received] == [("501", -50, "USD")]
+    row = rich.info["withdraws"][0]
+    assert (row["amount"], row["net"], row["status"], row["destination"]) == (50, 45, "pending", "ACC-1234")
+    assert rich.player["balance"] == 0 and rich.info["transfers"][0]["status"] == "sent"
+    assert "45$" in rich.tg.session.to(OWNER)[-1] and "dog_1" in rich.tg.session.to(OWNER)[-1]
+    _client().post(f"/bots/b1/withdraws/{row['id']}/reject")
+    assert rich.player["balance"] == 50
+
+
+def test_double_tap_takes_the_money_once(rich):
+    rich.to_confirm("سحب")
+    rich.tg.many(*(rich.tg.update("✅ تأكيد") for _ in range(4)))
+    assert len(rich.received) == 1 and len(rich.info["withdraws"]) == 1 and rich.player["balance"] == 0
+
+
+@pytest.mark.parametrize("mode", ["refused", "refused200"])
+def test_platform_refuses_a_withdrawal(rich, mode):
+    rich.to_confirm("سحب")
+    rich.mode = mode
+    assert "لم يتم السحب" in rich.tg.say("تأكيد")
+    assert rich.info["withdraws"] == [] and rich.player["balance"] == 0
+    transfer = rich.info["transfers"][0]
+    for action in ("retry", "refund", "arrived"):
+        _decide(transfer, action)
+    assert transfer["status"] == "failed" and rich.received == [] and rich.player["balance"] == 0
+
+
+def test_money_spent_on_the_platform_before_confirming(rich):
+    rich.to_confirm("سحب")
+    rich.balance = 10
+    assert "لم يعد يكفي" in rich.tg.say("تأكيد")
+    assert "withdrawFromPlayer" not in rich.calls and rich.info["withdraws"] == [] and rich.tg.session.to(OWNER) == []
+
+
+@pytest.mark.parametrize("mode", ["drop", "500", "html", "odd"])
+def test_unclear_withdrawal_waits_for_the_owner(rich, mode):
+    rich.to_confirm("سحب")
+    rich.mode = mode
+    assert rich.tg.say("تأكيد") == texts.SITE_WITHDRAW_UNCLEAR
+    transfer = rich.info["transfers"][0]
+    assert transfer["status"] == "unclear" and rich.info["withdraws"] == [] and rich.player["balance"] == 0
+    assert "لا تدفع" in rich.tg.session.to(OWNER)[-1] and "300.00$" in rich.tg.session.to(OWNER)[-1]
+    assert "قيد التأكد" in rich.tg.say("سجل عملياتي") and "خرج المبلغ" in _client().get("/bots/b1").text
+    if mode == "drop":
+        _decide(transfer, "refund")
+        _decide(transfer, "arrived")
+        assert transfer["status"] == "refunded" and rich.info["withdraws"] == [] and rich.player["balance"] == 0
+        return
+    rich.info["withdraw_fee"] = 50  # changed later: the player still pays the fee they confirmed
+    _decide(transfer, "arrived")
+    _decide(transfer, "arrived")
+    _decide(transfer, "refund")
+    assert len(rich.info["withdraws"]) == 1 and rich.info["withdraws"][0]["net"] == 45 and rich.player["balance"] == 0
+    assert len(rich.received) == 1
+
+
+def test_limits_changed_while_unclear_keeps_the_money_in_the_bot(rich):
+    rich.to_confirm("سحب")
+    rich.mode = "drop"
+    rich.tg.say("تأكيد")
+    rich.info["min_withdraw"] = 500
+    _decide(rich.info["transfers"][0], "arrived")
+    assert rich.info["withdraws"] == [] and rich.player["balance"] == 50 and "50$" in rich.tg.session.to(7)[-1]
+
+
+def test_player_chooses_where_to_withdraw_from(rich):
+    tg = rich.tg  # noqa: F811
+    rich.player["balance"] = 80.0
+    assert "80$" in tg.say("سحب") and tg.buttons() == ["💰 رصيد البوت", "dog_1", "❌ إلغاء"]
+    assert tg.say("nope") == texts.PICK_ACCOUNT
+    rich.to_confirm("💰 رصيد البوت")
+    tg.say("تأكيد")
+    assert rich.player["balance"] == 30 and rich.received == [] and rich.info["withdraws"][0]["amount"] == 50
+    tg.say("سحب")
+    tg.say("dog_1")
+    assert "300$" in tg.say("301")  # more than the platform balance
+    rich.to_confirm()
+    tg.say("تأكيد")
+    assert rich.player["balance"] == 30 and len(rich.received) == 1 and len(rich.info["withdraws"]) == 2
+
+
+def test_switch_off_before_confirming_or_platform_down(rich):
+    rich.to_confirm("سحب")
+    rich.info["auto_transfer"] = False
+    assert rich.tg.say("تأكيد") == texts.SITE_UNAVAILABLE and not rich.info.get("transfers")
+    rich.info.update(auto_transfer=True, agent_base_url="http://127.0.0.1:1")
+    assert rich.tg.say("سحب") == texts.SITE_UNAVAILABLE and runner.get_state("b1", 7) == {}
+
+
+def test_restart_during_a_withdrawal(rich):
+    transfer = runner.begin_site_withdraw(rich.info, rich.player, "dog_1", 50, 5, "ACC")
+    asyncio.run(runner.close_interrupted_transfers([transfer]))
+    _decide(transfer, "arrived")
+    assert rich.info["withdraws"][0]["net"] == 45 and rich.received == []
