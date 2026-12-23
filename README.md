@@ -25,6 +25,20 @@ Settings (limits, fee, rate, ShamCash secrets) are saved in `/app/data/settings.
 Messages players send from the bot's "الدعم" button appear on the bot's page, and the dashboard shows a notice
 until they are answered. The owner's reply is sent to the player on Telegram.
 
+## Telegram alerts for the owner
+
+On the ShamCash page, save your Telegram ID (send any message to @userinfobot to see it). Open your bot and press Start
+first, because a bot can't write to someone who never opened it. Saving sends a test message. After that every new
+deposit, withdrawal and support message is sent to you by the bot it happened in.
+
+## The bot
+
+- `app/runner.py` - money rules and the conversation steps. `app/texts.py` - every message the bot sends.
+- Messages are Telegram HTML. Anything a person typed must go through `texts.esc()`.
+- The player's current step is saved in `/app/data/states.json`, so a deploy doesn't lose it. Steps older than 7 days
+  are dropped. Deleting the file only means players start their current step again.
+- Approving a deposit adds to the balance **inside the bot** only. It does not send money to the platform.
+
 ## Managing a bot
 
 At the bottom of each bot's page the owner can rename it, replace its token, restart it, give its cashier a new
