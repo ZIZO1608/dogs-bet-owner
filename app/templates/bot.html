@@ -21,9 +21,10 @@
 {% if st.startswith('error') %}<div class="notice err" role="alert"><svg class="icon"><use href="#i-alert"/></svg><div>البوت متوقف. تأكد من التوكن ثم أعد التشغيل.<br><bdi dir="ltr">{{ st }}</bdi></div></div>{% endif %}
 {% if request.query_params.get('replied') %}<div class="notice ok"><svg class="icon"><use href="#i-check"/></svg>وصل الرد إلى اللاعب.</div>{% endif %}
 {% if request.query_params.get('reply_err') %}<div class="notice err" role="alert"><svg class="icon"><use href="#i-alert"/></svg>لم يصل الرد. تأكد أن البوت يعمل وأن اللاعب لم يحظره.</div>{% endif %}
+{% if request.query_params.get('created') %}<div class="notice ok"><svg class="icon"><use href="#i-check"/></svg><div>تم إنشاء البوت.{% if not new_cashier %} كلمة مرور الكاشير لا تظهر مرة ثانية. إذا لم تنسخها، أنشئ كلمة جديدة من «إدارة البوت» في الأسفل.{% endif %}</div></div>{% endif %}
 {% if new_cashier %}
 <div class="notice warn"><svg class="icon"><use href="#i-alert"/></svg>
-  <div>حساب الكاشير: <b>{{ new_cashier.user }}</b> / <b class="mono">{{ new_cashier.password }}</b><br>انسخ كلمة المرور الآن — لن تظهر مرة أخرى.</div>
+  <div>حساب الكاشير: <b><bdi dir="ltr">{{ new_cashier.user }}</bdi></b> / <b class="mono"><bdi dir="ltr">{{ new_cashier.password }}</bdi></b><br>انسخ كلمة المرور الآن — لن تظهر مرة أخرى.</div>
 </div>
 {% endif %}
 

@@ -58,6 +58,12 @@ def token_ok(token: str) -> bool:
         return False
 
 
+def bot_by_number(number) -> str | None:
+    """The id of our bot with this Telegram number (the part of a token before ":")."""
+    return next((bot_id for bot_id, bot in _store.items()
+                 if str(bot.get("token") or "").split(":")[0] == str(number)), None)
+
+
 def bind(bots: dict, defaults: dict | None = None) -> None:
     global _store, _defaults
     _store = bots

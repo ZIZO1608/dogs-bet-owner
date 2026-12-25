@@ -5,7 +5,7 @@
   <div>
     <p class="kicker"><a href="/bots">البوتات</a> / جديد</p>
     <h1>إنشاء بوت</h1>
-    <p class="sub">خذ التوكن من @BotFather. البوت يبدأ العمل فوراً بعد الإنشاء.</p>
+    <p class="sub">{% if auto %}اكتب الاسم فقط. تيليجرام يُنشئ البوت، واللوحة تشغّله وحدها.{% else %}خذ التوكن من @BotFather. البوت يبدأ العمل فوراً بعد الإنشاء. <a href="/bots#main-bot">أو فعّل الإنشاء التلقائي</a>{% endif %}</p>
   </div>
 </div>
 {% if error %}<div class="notice err" role="alert"><svg class="icon"><use href="#i-alert"/></svg>{{ error }}</div>{% endif %}
@@ -14,8 +14,9 @@
   <div class="grid-2">
     <section class="card">
       <div class="card-head"><div><h2>البوت</h2></div></div>
-      <label for="n-name">اسم البوت</label><input id="n-name" name="name" value="{{ form.name }}" required placeholder="Dogs Bet 1">
-      <label for="n-token">Bot token</label><input id="n-token" data-tour="new-token" name="token" required class="mono" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="123456:ABC..." autocomplete="off">
+      <label for="n-name">اسم البوت</label><input id="n-name" name="name" value="{{ form.name }}" required maxlength="64" placeholder="Dogs Bet 1">
+      <label for="n-token">{{ 'Bot token (اختياري)' if auto else 'Bot token' }}</label><input id="n-token" data-tour="new-token" name="token" {{ '' if auto else 'required' }} class="mono" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="{{ 'اتركه فارغاً للإنشاء التلقائي' if auto else '123456:ABC...' }}" autocomplete="off">
+      {% if auto %}<p class="hint">الصق توكناً فقط إذا كان عندك بوت جاهز من <bdi dir="ltr">@BotFather</bdi>.</p>{% endif %}
       <div class="card-head row-gap"><div><h2>الكاشير</h2><p>اتركه فارغاً لنولّد اسماً وكلمة مرور قوية تلقائياً.</p></div></div>
       <label for="n-cu">اسم الكاشير</label><input id="n-cu" name="cashier_user" value="{{ form.cashier_user }}" autocapitalize="none" placeholder="اختياري" autocomplete="off">
       <label for="n-cp">كلمة مرور الكاشير</label><input id="n-cp" name="cashier_pass" type="password" minlength="8" placeholder="8 أحرف على الأقل" autocomplete="new-password">

@@ -11,6 +11,8 @@
 </div>
 {% if request.query_params.get('deleted') %}<div class="notice ok"><svg class="icon"><use href="#i-check"/></svg>تم حذف البوت وإيقافه. بقيت نسخة من بياناته محفوظة على السيرفر.</div>{% endif %}
 {% if request.query_params.get('logo') %}<div class="notice ok"><svg class="icon"><use href="#i-check"/></svg>تم حفظ اللوجو.</div>{% endif %}
+{% set m = request.query_params.get('main') %}
+{% if m == 'expired' %}<div class="notice warn" role="alert"><svg class="icon"><use href="#i-alert"/></svg>انتهت مدة طلب الإنشاء. اضغط «بوت جديد» لتبدأ من جديد.</div>{% endif %}
 <section class="card flush">
   <div class="table-wrap">
     <table class="cards">
@@ -32,5 +34,28 @@
       </tbody>
     </table>
   </div>
+</section>
+
+<section class="card row-gap" id="main-bot" style="max-width:640px">
+  {% set on = maker.status != 'off' %}
+  <div class="card-head"><div><h2>الإنشاء التلقائي</h2><p>بوت رئيسي واحد يُنشئ باقي البوتات، فلا تنسخ توكناً لكل بوت.</p></div>
+    {% if on %}<span class="pill {{ 'ok' if maker.status == 'running' else 'warn' if maker.status == 'starting' else 'bad' }}">{{ 'يعمل' if maker.status == 'running' else 'يبدأ…' if maker.status == 'starting' else 'متوقف' }}</span>{% endif %}</div>
+  {% if m == 'ok' %}<div class="notice ok"><svg class="icon"><use href="#i-check"/></svg>تم الربط. اضغط «بوت جديد»، واكتب الاسم فقط.</div>
+  {% elif m == 'removed' %}<div class="notice ok"><svg class="icon"><use href="#i-check"/></svg>أُوقف الإنشاء التلقائي. بوتاتك الحالية تعمل كما هي.</div>
+  {% elif m == 'bad' %}<div class="notice err" role="alert"><svg class="icon"><use href="#i-alert"/></svg>التوكن غير صحيح. انسخه كاملاً من <bdi dir="ltr">@BotFather</bdi>.</div>
+  {% elif m == 'used' %}<div class="notice err" role="alert"><svg class="icon"><use href="#i-alert"/></svg>هذا توكن بوت يستخدمه اللاعبون. أنشئ بوتاً منفصلاً ليكون البوت الرئيسي.</div>
+  {% elif m == 'off' %}<div class="notice err" role="alert"><svg class="icon"><use href="#i-alert"/></svg><div>هذا البوت غير مسموح له بإنشاء بوتات. افتح التطبيق المصغّر داخل <bdi dir="ltr">@BotFather</bdi>، اختر البوت، فعّل إدارة البوتات الأخرى، ثم الصق التوكن مرة أخرى.</div></div>
+  {% elif m == 'net' %}<div class="notice err" role="alert"><svg class="icon"><use href="#i-alert"/></svg>لم يجب تيليجرام. حاول بعد دقيقة.</div>{% endif %}
+  {% if maker.status == 'token' %}<div class="notice err" role="alert"><svg class="icon"><use href="#i-alert"/></svg>توكن البوت الرئيسي لم يعد صالحاً. الصق التوكن الجديد.</div>
+  {% elif maker.status == 'conflict' %}<div class="notice err" role="alert"><svg class="icon"><use href="#i-alert"/></svg>البوت الرئيسي يعمل في مكان آخر أيضاً. أوقف النسخة الأخرى.</div>
+  {% elif maker.status == 'network' %}<div class="notice warn" role="alert"><svg class="icon"><use href="#i-alert"/></svg>لا يوجد اتصال مع تيليجرام الآن. نحاول مرة أخرى تلقائياً.</div>{% endif %}
+  {% if on %}<p>البوت الرئيسي: <bdi dir="ltr">@{{ maker.username }}</bdi></p>{% endif %}
+  <form method="post" action="/bots/main">
+    <label for="m-token">توكن البوت الرئيسي</label>
+    <input id="m-token" data-tour="main-token" name="token" type="password" required autocomplete="off" class="mono" placeholder="{{ 'محفوظ' if on else '123456:ABC...' }}">
+    <p class="hint">أنشئ بوتاً جديداً في <bdi dir="ltr">@BotFather</bdi> من حساب صاحب العمل، والصق توكنه هنا مرة واحدة. من يملك هذا التوكن يستطيع التحكم بكل بوت أُنشئ من خلاله، فلا ترسله لأحد.</p>
+    <div class="form-foot row-gap"><button type="submit">{{ 'تغيير البوت الرئيسي' if on else 'ربط البوت الرئيسي' }}</button></div>
+  </form>
+  {% if on %}<form method="post" action="/bots/main/remove" class="row-gap"><button type="submit" class="ghost" data-confirm="إيقاف الإنشاء التلقائي؟ البوتات الحالية تبقى تعمل.">إيقاف الإنشاء التلقائي</button></form>{% endif %}
 </section>
 {% endblock %}

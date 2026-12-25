@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}إنشاء {{ req.name }}{% endblock %}
+{% block body %}
+<div class="top">
+  <div>
+    <p class="kicker"><a href="/bots">البوتات</a> / جديد</p>
+    <h1>{{ req.name }}</h1>
+    <p class="sub">بقيت موافقتك في تيليجرام. أبقِ هذه الصفحة مفتوحة.</p>
+  </div>
+</div>
+<section class="card" style="max-width:640px">
+  {% if step in ('wait', 'opened') %}
+  <ol class="steps">
+    <li>افتح تيليجرام من <b>حساب صاحب العمل</b>. الحساب الذي يوافق يصبح مالك البوت.</li>
+    <li>اضغط <b>Start</b>، ثم زر <b>«إنشاء البوت»</b> أسفل المحادثة.</li>
+    <li>راجع الاسم ووافق. يمكنك تغيير المعرّف إذا كان محجوزاً.</li>
+  </ol>
+  <div class="notice info" role="status"><svg class="icon"><use href="#i-clock"/></svg>{{ 'بانتظار أن تفتح تيليجرام.' if step == 'wait' else 'فتحت الرابط. اضغط الآن «إنشاء البوت» في تيليجرام.' }}</div>
+  <div class="form-foot">
+    <a class="btn" href="{{ link }}" target="_blank" rel="noopener noreferrer">فتح تيليجرام</a>
+  </div>
+  <p class="hint">الرابط لك وحدك وصالح لساعة. لا ترسله لأحد.</p>
+  <form method="post" action="/bots/auto/{{ code }}/cancel" class="row-gap"><button type="submit" class="ghost">إلغاء</button></form>
+  {% elif step == 'retry' %}
+  <div class="notice warn" role="status"><svg class="icon"><use href="#i-alert"/></svg><div>أُنشئ البوت <bdi dir="ltr">@{{ req.tg_name }}</bdi> في تيليجرام، لكن اللوحة لم تستلم بياناته بعد. نحاول مرة أخرى تلقائياً، فلا تنشئه من جديد.</div></div>
+  {% else %}
+  <div class="notice info" role="status"><svg class="icon"><use href="#i-clock"/></svg><div>أُنشئ البوت <bdi dir="ltr">@{{ req.tg_name }}</bdi>. جارٍ تشغيله…</div></div>
+  {% endif %}
+  <noscript><p><a href="/bots/auto/{{ code }}">تحديث الحالة</a></p></noscript>
+</section>
+<script>
+(function () {
+  var now = {{ step|tojson }};
+  setInterval(function () {
+    fetch({{ ('/bots/auto/' ~ code ~ '/status')|tojson }}).then(function (r) { return r.json(); }).then(function (s) {
+      if (s.step !== now) { now = s.step; location.reload(); }
+    }).catch(function () {});  // offline for a moment: the next round tries again
+  }, 3000);
+})();
+</script>
+{% endblock %}
