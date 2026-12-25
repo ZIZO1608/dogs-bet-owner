@@ -30,9 +30,9 @@
       <a href="/withdraws" {% if active == 'withdraws' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-out"/></svg>السحب{% if c.withdraws %}<span class="badge">{{ c.withdraws }}</span>{% endif %}</a>
       <a href="/users" {% if active == 'users' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-users"/></svg>اللاعبين</a>
       {% endif %}
+      {% if is_owner %}
       <div class="nav-label">الإعدادات</div>
       <a href="/prices" {% if active == 'prices' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-rate"/></svg>الأسعار والحدود</a>
-      {% if is_owner %}
       <a href="/offers" {% if active == 'offers' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-gift"/></svg>العروض والكوبونات</a>
       <a href="/bots" {% if active == 'bots' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-bot"/></svg>البوتات</a>
       <a href="/settings" {% if active == 'settings' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-key"/></svg>ShamCash والتنبيهات</a>
@@ -71,8 +71,6 @@
   {% if is_owner %}
   <a href="/withdraws" {% if active == 'withdraws' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-out"/></svg>السحب{% if c.withdraws %}<span class="badge">{{ c.withdraws }}</span>{% endif %}</a>
   <a href="/users" {% if active == 'users' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-users"/></svg>اللاعبين</a>
-  {% else %}
-  <a href="/prices" {% if active == 'prices' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-rate"/></svg>الأسعار</a>
   {% endif %}
   <details class="{{ 'active' if more_active }}">
     <summary><svg class="icon"><use href="#i-more"/></svg>المزيد</summary>
