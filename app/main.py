@@ -1126,9 +1126,8 @@ async def reject_deposit(request: Request, deposit_id: str):
 
 @app.get("/prices", response_class=HTMLResponse)
 async def prices_page(request: Request):
-    user = require_login(request)
-    if not user:
-        return RedirectResponse("/login")
+    if not require_owner(request):
+        return RedirectResponse("/", status_code=303)
     return page(request, "prices.html", "prices", settings=SETTINGS)
 
 
@@ -1160,9 +1159,8 @@ def fetch_market_rate() -> dict:
 @app.post("/prices/refresh")
 async def refresh_prices(request: Request, side: str = Form("sell")):
     side = "buy" if side == "buy" else "sell"
-    user = require_login(request)
-    if not user:
-        return RedirectResponse("/login")
+    if not require_owner(request):
+        return RedirectResponse("/", status_code=303)
     try:
         data = await asyncio.to_thread(fetch_market_rate)
         apply_rate(data, side)
@@ -1180,9 +1178,8 @@ async def save_prices(
     max_withdraw: float = Form(133000),
     withdraw_fee: float = Form(15),
 ):
-    user = require_login(request)
-    if not user:
-        return RedirectResponse("/login")
+    if not require_owner(request):
+        return RedirectResponse("/", status_code=303)
     if not _limits_ok(min_deposit, max_deposit, min_withdraw, max_withdraw, withdraw_fee):
         return RedirectResponse("/prices?bad=1", status_code=303)
     SETTINGS.update({
