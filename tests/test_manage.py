@@ -152,3 +152,10 @@ def test_only_the_owner_changes_prices(monkeypatch):
     for url in ("/", "/deposits"):
         assert 'href="/prices"' not in cashier.get(url).text
     assert 'href="/prices"' in _client().get("/").text and _client().get("/prices").status_code == 200
+
+
+def test_failed_transfer_can_be_resent_from_a_phone():
+    _bot(transfers=[{"id": "t1", "deposit_id": "d1", "player": "p7", "telegram_id": 7, "account": "acc", "amount": 5, "status": "failed", "time": ""}])
+    page = _client().get("/bots/b1").text
+    # On phones an action cell without .actions is hidden, so the button must be inside one.
+    assert '<div class="actions"><form method="post" action="/bots/b1/transfers/t1/retry">' in page
