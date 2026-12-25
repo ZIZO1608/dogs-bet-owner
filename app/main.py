@@ -16,14 +16,14 @@ from pathlib import Path
 
 from fastapi import FastAPI, File, Form, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from markupsafe import Markup, escape
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.sessions import SessionMiddleware
 
-from app import agent, texts
+from app import agent, maker, texts
 from app.runner import (
     DATA,
     LOCAL_TZ,
@@ -34,6 +34,7 @@ from app.runner import (
     announce_site_withdraw,
     begin_transfer,
     bind,
+    bot_by_number,
     close_interrupted_transfers,
     finish,
     load_bots,
@@ -151,6 +152,7 @@ def bot_status(status: str | None) -> tuple[str, str]:
 
 
 templates.env.globals["bot_status"] = bot_status
+templates.env.globals["maker"] = maker.state
 
 
 # Numbers and dates are left-to-right even inside Arabic text. Without <bdi dir="ltr"> the browser
@@ -201,6 +203,8 @@ DEFAULT_SETTINGS = {
     "shamcash_secret3": "",
     "shamcash_api_key": "",
     "owner_telegram_id": "",
+    "main_bot_token": "",
+    "main_bot_username": "",
 }
 SETTINGS = {**DEFAULT_SETTINGS, **_read_json(SETTINGS_FILE, {})}
 
@@ -302,6 +306,8 @@ def _usd(amount, currency: str = "USD") -> float:
 def _token_in_use(token: str, except_bot: str = "") -> bool:
     """The part before ":" is the Telegram bot itself. Two copies of one bot would steal each other's messages."""
     number = token.strip().split(":")[0]
+    if number and number == str(SETTINGS.get("main_bot_token") or "").split(":")[0]:
+        return True
     return bool(number) and any(
         str(bot.get("token") or "").split(":")[0] == number for bot_id, bot in BOTS.items() if bot_id != except_bot
     )
@@ -503,6 +509,8 @@ async def startup():
             await start_all(BOTS)
         except Exception:
             log.exception("Could not start bots")
+        maker.load()
+        await start_maker()
         try:
             await close_interrupted_transfers(interrupted)
         except Exception:
@@ -578,14 +586,14 @@ async def bots_page(request: Request):
 async def new_bot_page(request: Request):
     if not require_owner(request):
         return RedirectResponse("/")
-    return page(request, "new_bot.html", "bots")
+    return page(request, "new_bot.html", "bots", auto=bool(SETTINGS.get("main_bot_token")))
 
 
 @app.post("/bots/new")
 async def create_bot(
     request: Request,
     name: str = Form(...),
-    token: str = Form(...),
+    token: str = Form(""),
     cashier_user: str = Form(""),
     cashier_pass: str = Form(""),
     generate: str = Form(""),
@@ -602,28 +610,57 @@ async def create_bot(
         cashier_pass = secrets.token_urlsafe(9)
     typed = {"name": name, "cashier_user": "" if generate else cashier_user, "shamcash_secret1": shamcash_secret1,
              "shamcash_secret2": shamcash_secret2, "shamcash_secret3": shamcash_secret3}
-    if token.strip() and not token_ok(token.strip()):
-        return page(request, "new_bot.html", "bots", form=typed,
-                    error="التوكن غير صحيح. انسخه كاملاً من @BotFather، مثل 123456:ABC-xyz")
+
+    def again(error: str):
+        return page(request, "new_bot.html", "bots", form=typed, auto=bool(SETTINGS.get("main_bot_token")), error=error)
+
+    token = token.strip()
+    auto = not token and bool(SETTINGS.get("main_bot_token"))
+    if auto and not maker.ready():
+        return again("البوت الرئيسي لا يتصل بتيليجرام الآن. انتظر دقيقة وحاول مرة أخرى، أو الصق التوكن بنفسك.")
+    if token and not token_ok(token):
+        return again("التوكن غير صحيح. انسخه كاملاً من @BotFather، مثل 123456:ABC-xyz")
     if _token_in_use(token):
-        return page(request, "new_bot.html", "bots", form=typed, error="هذا التوكن مستخدم في بوت آخر.")
-    if cashier_user in OWNERS or cashier_user in CASHIERS:
-        return page(request, "new_bot.html", "bots", form=typed, error="اسم الكاشير مستخدم أو محجوز")
+        return again("هذا التوكن مستخدم في بوت آخر.")
+    if cashier_user in OWNERS or cashier_user in CASHIERS or maker.cashier_reserved(cashier_user):
+        return again("اسم الكاشير مستخدم أو محجوز")
     if len(cashier_pass) < 8:
-        return page(request, "new_bot.html", "bots", form=typed, error="كلمة مرور الكاشير 8 أحرف على الأقل")
-    CASHIERS[cashier_user] = {"password_hash": hash_password(cashier_pass), "name": name}
-    _write_json(CASHIERS_FILE, CASHIERS)
-    BOTS[bot_id] = {
+        return again("كلمة مرور الكاشير 8 أحرف على الأقل")
+    fields = {
         "id": bot_id,
         "name": name,
-        "token": token.strip(),
         "cashier_user": cashier_user,
-        "created": now_local().strftime("%Y-%m-%d %H:%M"),
-        "status": "starting",
-        "logo": "",
+        "password_hash": hash_password(cashier_pass),
         "shamcash_secret1": shamcash_secret1.strip(),
         "shamcash_secret2": shamcash_secret2.strip(),
         "shamcash_secret3": shamcash_secret3.strip(),
+    }
+    if auto:  # Telegram creates it through the main bot; add_bot() runs when the token arrives
+        return RedirectResponse(f"/bots/auto/{maker.open_request(fields, cashier_pass)}", status_code=303)
+    await add_bot(fields, token)
+    # Shown ONCE on the next page; only the hash is kept.
+    request.session["new_cashier"] = {"user": cashier_user, "password": cashier_pass}
+    return RedirectResponse(f"/bots/{bot_id}", status_code=303)
+
+
+async def add_bot(fields: dict, token: str) -> None:
+    """Save the bot and its cashier, then start it. Calling it again for the same bot changes nothing."""
+    if bot_by_number(token.split(":")[0]):
+        return
+    bot_id, user = fields["id"], fields["cashier_user"]
+    if user in CASHIERS and CASHIERS[user].get("password_hash") != fields["password_hash"]:  # taken while Telegram was creating the bot: never replace someone's password
+        user = fields["cashier_user"] = f"{user}_{bot_id[:4]}"
+    CASHIERS[user] = {"password_hash": fields["password_hash"], "name": fields["name"]}
+    _write_json(CASHIERS_FILE, CASHIERS)
+    BOTS[bot_id] = {
+        "id": bot_id,
+        "name": fields["name"],
+        "token": token,
+        "cashier_user": user,
+        "created": now_local().strftime("%Y-%m-%d %H:%M"),
+        "status": "starting",
+        "logo": "",
+        **{key: fields[key] for key in ("shamcash_secret1", "shamcash_secret2", "shamcash_secret3")},
         "syp_rate": SETTINGS["syp_rate"],
         "min_deposit": SETTINGS["min_deposit"],
         "max_deposit": SETTINGS["max_deposit"],
@@ -633,11 +670,95 @@ async def create_bot(
         "actions": [],
     }
     save_bots(BOTS)
-    await start_bot(bot_id, BOTS[bot_id])
+    try:
+        await start_bot(bot_id, BOTS[bot_id])
+    except Exception as exc:  # it is saved; the owner sees the error on its page and can restart it
+        BOTS[bot_id]["status"] = f"error: {exc}"
+        log.exception("Could not start bot %s", bot_id)
     save_bots(BOTS)
-    # Shown ONCE on the next page; only the hash is kept.
-    request.session["new_cashier"] = {"user": cashier_user, "password": cashier_pass}
-    return RedirectResponse(f"/bots/{bot_id}", status_code=303)
+
+
+# ── Bots created by Telegram through the main bot (app/maker.py) ──
+
+
+async def start_maker() -> None:
+    await maker.start(SETTINGS.get("main_bot_token") or "", SETTINGS.get("main_bot_username") or "", add_bot)
+
+
+@app.post("/bots/main")
+async def save_main_bot(request: Request, token: str = Form("")):
+    if not require_owner(request):
+        return RedirectResponse("/")
+
+    def back(result: str):
+        return RedirectResponse(f"/bots?main={result}#main-bot", status_code=303)
+
+    token = token.strip()
+    if not token or not token_ok(token):
+        return back("bad")
+    if bot_by_number(token.split(":")[0]):  # players' bots read their own messages; two readers would clash
+        return back("used")
+    try:
+        username = await maker.check(token)
+    except maker.ApiError as exc:
+        return back({401: "bad", 404: "bad", 1000: "off"}.get(exc.code, "net"))
+    SETTINGS.update(main_bot_token=token, main_bot_username=username)
+    save_settings_file()
+    await start_maker()
+    return back("ok")
+
+
+@app.post("/bots/main/remove")
+async def remove_main_bot(request: Request):
+    if not require_owner(request):
+        return RedirectResponse("/")
+    SETTINGS.update(main_bot_token="", main_bot_username="")
+    save_settings_file()
+    await maker.stop()
+    return RedirectResponse("/bots?main=removed#main-bot", status_code=303)
+
+
+@app.get("/bots/auto/{code}", response_class=HTMLResponse)
+async def auto_bot_page(request: Request, code: str):
+    if not require_owner(request):
+        return RedirectResponse("/")
+    req = maker.get(code)
+    if not req:
+        return RedirectResponse("/bots?main=expired")
+    if req.get("done"):
+        password = maker.take_password(code)
+        if password:  # shown ONCE on the next page
+            request.session["new_cashier"] = {"user": req["cashier_user"], "password": password}
+        bot_id = bot_by_number(req["tg_id"])
+        return RedirectResponse(f"/bots/{bot_id}?created=1" if bot_id else "/bots", status_code=303)
+    return page(request, "auto_bot.html", "bots", req=req, code=code, step=_auto_step(req),
+                link=f"https://t.me/{SETTINGS['main_bot_username']}?start={code}")
+
+
+def _auto_step(req: dict | None) -> str:
+    if not req:
+        return "gone"
+    if req.get("done"):
+        return "done"
+    if req.get("tg_id"):
+        return "retry" if req.get("error") else "token"
+    return "opened" if req.get("user") else "wait"
+
+
+@app.get("/bots/auto/{code}/status")
+async def auto_bot_status(request: Request, code: str):
+    if not require_owner(request):
+        return JSONResponse({"step": "gone"}, status_code=403)
+    return JSONResponse({"step": _auto_step(maker.get(code))})
+
+
+@app.post("/bots/auto/{code}/cancel")
+async def cancel_auto_bot(request: Request, code: str):
+    if not require_owner(request):
+        return RedirectResponse("/")
+    if not maker.cancel(code) and maker.get(code):
+        return RedirectResponse(f"/bots/auto/{code}", status_code=303)
+    return RedirectResponse("/bots", status_code=303)
 
 
 @app.post("/bots/{bot_id}/logo")

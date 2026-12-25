@@ -498,3 +498,7 @@ td bdi { overflow-wrap: anywhere; }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }
 }
+
+.steps { margin: 0 0 16px; padding-inline-start: 22px; }
+.steps li { margin: 0 0 10px; line-height: 1.7; }
+.mono::placeholder { font-family: "IBM Plex Sans Arabic", sans-serif; }

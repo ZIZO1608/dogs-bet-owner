@@ -58,6 +58,20 @@ takes the amount from the platform first. Only then does the owner get a normal 
 rejects that request, the money goes to the player's **bot** balance, not back to the platform. For an unclear one the
 owner checks the platform and chooses "خرج المبلغ" or "لم يخرج". Don't pay before checking.
 
+## Creating bots without copying tokens
+
+On the Bots page the owner connects one **main bot** once. After that "بوت جديد" needs only a name: the panel opens the main
+bot in Telegram, the owner confirms there, and the panel reads the new bot's token, saves it and starts it (`app/maker.py`).
+
+- The main bot must be separate from the players' bots, and it must be allowed to manage other bots. The panel turns that on
+  itself; if Telegram refuses, turn it on in the @BotFather mini app.
+- The Telegram account that confirms owns the new bot, so use the business owner's account.
+- The link works for one hour and only for the first account that opens it.
+- The main bot's token can read the tokens of every bot made through it. Keep it private.
+- Open requests are in `/app/data/pending_bots.json`. The cashier's password is only in memory until it is shown once; after a
+  restart in between, use the password reset on the bot's page.
+- Pasting a token by hand still works.
+
 ## Managing a bot
 
 At the bottom of each bot's page the owner can rename it, replace its token, restart it, give its cashier a new
