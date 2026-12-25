@@ -4,8 +4,8 @@ Web panel for the owner and cashiers.
 
 ## Roles
 
-- **Owner** — bots, users, ShamCash secrets, and prices.
-- **Cashier** — dollar rate, deposit/withdraw limits, and withdraw fee only.
+- **Owner** — bots, users, ShamCash secrets, dollar rate side, limits and withdraw fee.
+- **Cashier** — records manual deposits and sees the current rate and limits. Cannot change them.
 
 ## Login
 

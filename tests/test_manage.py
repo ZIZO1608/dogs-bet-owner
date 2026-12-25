@@ -153,3 +153,18 @@ def test_tour_text_and_button_follow_the_role():
     cashier = _cashier().get("/").text
     assert "cashier-deposit" in cashier and "owner-" not in cashier
     assert "site-tour" not in _client(login=False).get("/login").text
+
+
+def test_only_the_owner_changes_prices(monkeypatch):
+    monkeypatch.setattr(main, "fetch_market_rate", lambda: pytest.fail("a cashier must not refresh the rate"))
+    info = _bot(cashier_user="cash1", withdraw_fee=15)
+    before = dict(main.SETTINGS)
+    cashier = _cashier()
+    new = {"min_deposit": 1, "max_deposit": 2, "min_withdraw": 1, "max_withdraw": 2, "withdraw_fee": 0}
+    for r in (cashier.get("/prices", follow_redirects=False), cashier.post("/prices", data=new, follow_redirects=False),
+              cashier.post("/prices/refresh", data={"side": "buy"}, follow_redirects=False)):
+        assert (r.status_code, r.headers["location"]) == (303, "/")
+    assert main.SETTINGS == before and info["withdraw_fee"] == 15
+    for url in ("/", "/deposits"):
+        assert 'href="/prices"' not in cashier.get(url).text
+    assert 'href="/prices"' in _client().get("/").text and _client().get("/prices").status_code == 200

@@ -174,10 +174,9 @@
     {% endif %}
   </section>
   <section class="card">
-    <div class="card-head"><div><h2>الأسعار</h2><p>يمكنك تعديل الحدود والرسوم</p></div></div>
+    <div class="card-head" data-tour="home-prices"><div><h2>الأسعار</h2><p>يحددها المالك</p></div></div>
     <div class="kpi-value">{{ settings.syp_rate|num }}<small>ل.س / $</small></div>
     <p>أدنى شحن {{ settings.min_deposit|usd }} · أدنى سحب {{ settings.min_withdraw|usd }} · رسوم السحب {{ settings.withdraw_fee|num }}%</p>
-    <p><a class="btn ghost" href="/prices">تعديل الأسعار</a></p>
   </section>
 </div>
 {% endif %}

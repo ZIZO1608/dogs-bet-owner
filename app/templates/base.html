@@ -30,9 +30,9 @@
       <a href="/withdraws" data-tour="nav-withdraws" {% if active == 'withdraws' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-out"/></svg>السحب{% if c.withdraws %}<span class="badge">{{ c.withdraws }}</span>{% endif %}</a>
       <a href="/users" data-tour="nav-users" {% if active == 'users' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-users"/></svg>اللاعبين</a>
       {% endif %}
+      {% if is_owner %}
       <div class="nav-label" data-tour="nav-group">الإعدادات</div>
       <a href="/prices" data-tour="nav-prices" {% if active == 'prices' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-rate"/></svg>الأسعار والحدود</a>
-      {% if is_owner %}
       <a href="/offers" data-tour="nav-offers" {% if active == 'offers' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-gift"/></svg>العروض والكوبونات</a>
       <a href="/bots" data-tour="nav-bots" {% if active == 'bots' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-bot"/></svg>البوتات</a>
       <a href="/settings" data-tour="nav-settings" {% if active == 'settings' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-key"/></svg>ShamCash والتنبيهات</a>
@@ -75,8 +75,6 @@
   {% if is_owner %}
   <a href="/withdraws" data-tour="nav-withdraws" {% if active == 'withdraws' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-out"/></svg>السحب{% if c.withdraws %}<span class="badge">{{ c.withdraws }}</span>{% endif %}</a>
   <a href="/users" data-tour="nav-users" {% if active == 'users' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-users"/></svg>اللاعبين</a>
-  {% else %}
-  <a href="/prices" data-tour="nav-prices" {% if active == 'prices' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-rate"/></svg>الأسعار</a>
   {% endif %}
   <details class="{{ 'active' if more_active }}">
     <summary data-tour="{{ 'nav-group' if is_owner }}"><svg class="icon"><use href="#i-more"/></svg>المزيد</summary>
