@@ -67,6 +67,16 @@ ShamCash secrets and API key on the ShamCash page are used by every bot that has
 
 Times are Syria time (`Asia/Damascus`). Set `PANEL_TZ` to change that.
 
+## Client guide
+
+`user-guide/` holds the Arabic guide for the owner and cashiers. Text: `guide.ar.json`. Screenshots come from a demo panel with
+made-up data (`demo.py`); `build.sh` captures them again and builds the PDF with the client-user-guide skill.
+
+## Guided tour
+
+The "شرح اللوحة" button explains the panel step by step, with text and voice. Text: `app/templates/_tours.html`, one set for the
+owner and one for the cashier. Steps point at elements marked `data-tour="name"`. After changing a page, run `user-guide/check-tour.sh`.
+
 ## Tests
 
 `pip install -r requirements.txt pytest httpx && python -m pytest -q`

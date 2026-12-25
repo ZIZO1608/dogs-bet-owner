@@ -5,7 +5,7 @@
   <td class="n" data-label="طلب">{{ d.amount|usd }}</td>
   <td class="n" data-label="سيُضاف"><b>{{ (d.credited if d.status == 'approved' else (d.credit_usd if d.credit_usd is defined else d.amount))|usd }}</b></td>
   <td data-label="رقم العملية"><span class="mono">{{ d.tx_id }}</span></td>
-  <td data-label="التحقق">
+  <td data-label="التحقق" data-tour="dep-check">
     {% if d.status == 'verified' %}<span class="pill ok">متحقق</span>
     {% elif d.status == 'mismatch' %}<span class="pill warn">المبلغ أقل</span>
     {% elif d.status == 'pending' %}<span class="pill bad">غير متحقق</span>
@@ -18,7 +18,7 @@
   </td>
   <td class="acts" data-label="">
     {% if d.status in ('pending', 'verified', 'mismatch') %}
-    <div class="actions">
+    <div class="actions" data-tour="dep-decide">
       <form method="post" action="/bots/{{ bot.id }}/deposits/{{ d.id }}/approve">
         <input type="hidden" name="next" value="{{ here }}">
         <button type="submit" class="ok sm"

@@ -14,7 +14,7 @@
 </div>
 
 <div class="toolbar">
-  <nav class="tabs" aria-label="فلترة">
+  <nav class="tabs" data-tour="wd-tabs" aria-label="فلترة">
     {% for key, label in [('pending', 'معلّق'), ('paid', 'مدفوع'), ('rejected', 'مرفوض'), ('all', 'الكل')] %}
     <a href="/withdraws?status={{ key }}" class="{{ 'on' if status == key }}">{{ label }}{% if key == 'pending' and counts.withdraws %} ({{ counts.withdraws }}){% endif %}</a>
     {% endfor %}
@@ -33,15 +33,15 @@
         <td data-label="البوت">{{ item.bot.name }}</td>
         <td class="n" data-label="المبلغ">{{ (w.amount or 0)|usd }}</td>
         <td class="n" data-label="الرسوم">{{ (w.fee or 0)|usd }}</td>
-        <td class="n" data-label="ادفع له"><b>{{ (w.net or 0)|usd }}</b></td>
-        <td data-label="إلى حساب"><span class="mono">{{ w.destination }}</span></td>
+        <td class="n" data-label="ادفع له" data-tour="wd-net"><b>{{ (w.net or 0)|usd }}</b></td>
+        <td data-label="إلى حساب" data-tour="wd-to"><span class="mono">{{ w.destination }}</span></td>
         <td data-label="الوقت">{{ w.time|when }}</td>
         <td data-label="الحالة">
           <span class="pill {{ 'ok' if w.status == 'paid' else 'bad' if w.status == 'rejected' else 'warn' }}">{{ {'paid': 'مدفوع', 'rejected': 'مرفوض + مُعاد'}.get(w.status, 'معلّق') }}</span>
         </td>
         <td class="acts" data-label="">
           {% if w.status == 'pending' %}
-          <div class="actions">
+          <div class="actions" data-tour="wd-decide">
             <form method="post" action="/bots/{{ item.bot.id }}/withdraws/{{ w.id }}/paid">
               <input type="hidden" name="next" value="{{ here }}">
               <button type="submit" class="ok sm" data-confirm="تأكيد: دفعت {{ "{:,.2f}".format((w.net or 0)|float) }}$ إلى {{ w.destination }}؟">تم الدفع</button>

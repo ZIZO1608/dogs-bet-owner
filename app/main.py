@@ -353,6 +353,7 @@ def page(request: Request, name: str, active: str, status_code: int = 200, **ext
         "active": active,
         "counts": nav_counts(user) if role else {"deposits": 0, "withdraws": 0},
         "rate": SETTINGS.get("syp_rate"),
+        "first_bot": next(iter(BOTS), None),  # the guided tour opens this bot's page
     }
     ctx.update(extra)
     return templates.TemplateResponse(name, ctx, status_code=status_code)

@@ -17,15 +17,15 @@
   <form method="post">
     <div class="form-grid two">
       <div class="field"><label for="o-title">العنوان</label><input id="o-title" name="title" required placeholder="بونص أول شحن"></div>
-      <div class="field"><label for="o-code">الكود</label><input id="o-code" name="code" required placeholder="WELCOME10" class="mono" style="text-transform:uppercase"></div>
+      <div class="field" data-tour="of-code"><label for="o-code">الكود</label><input id="o-code" name="code" required placeholder="WELCOME10" class="mono" style="text-transform:uppercase"></div>
     </div>
     <div class="form-grid">
-      <div class="field">
+      <div class="field" data-tour="of-kind">
         <label for="o-kind">النوع</label>
         <select id="o-kind" name="kind"><option value="percent">نسبة %</option><option value="fixed">مبلغ ثابت $</option></select>
       </div>
       <div class="field"><label for="o-val">القيمة</label><input id="o-val" name="value" type="number" step="0.01" min="0.01" inputmode="decimal" required placeholder="10"></div>
-      <div class="field"><label for="o-max">عدد مرات الاستخدام</label><input id="o-max" name="max_uses" type="number" value="100" min="1" inputmode="numeric" required></div>
+      <div class="field" data-tour="of-max"><label for="o-max">عدد مرات الاستخدام</label><input id="o-max" name="max_uses" type="number" value="100" min="1" inputmode="numeric" required></div>
     </div>
     <label for="o-note">ملاحظة</label><input id="o-note" name="note" placeholder="يظهر للاعب عند الشحن">
     <div class="form-foot row-gap"><button type="submit"><svg class="icon"><use href="#i-plus"/></svg>إضافة</button></div>
@@ -45,7 +45,7 @@
         <td class="n" data-label="الاستخدام"><bdi dir="ltr">{{ o.used }} / {{ o.max_uses }}</bdi></td>
         <td data-label="الحالة">{% if o.active %}<span class="pill ok">فعّال</span>{% else %}<span class="pill">موقوف</span>{% endif %}</td>
         <td class="acts" data-label="">
-          <div class="actions">
+          <div class="actions" data-tour="of-actions">
             <form method="post" action="/offers/{{ o.id }}/toggle"><button class="ghost sm" type="submit">{% if o.active %}إيقاف{% else %}تفعيل{% endif %}</button></form>
             <form method="post" action="/offers/{{ o.id }}/delete"><button class="danger sm" type="submit" data-confirm="حذف الكوبون {{ o.code }}؟">حذف</button></form>
           </div>

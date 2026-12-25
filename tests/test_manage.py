@@ -139,6 +139,22 @@ def test_adjustments_are_listed():
     assert "welcome gift" in c.get("/bots/b1").text
 
 
+def test_failed_transfer_can_be_resent_from_a_phone():
+    _bot(transfers=[{"id": "t1", "deposit_id": "d1", "player": "p7", "telegram_id": 7, "account": "acc", "amount": 5, "status": "failed", "time": ""}])
+    page = _client().get("/bots/b1").text
+    # On phones an action cell without .actions is hidden, so the button must be inside one.
+    assert '<div class="actions"><form method="post" action="/bots/b1/transfers/t1/retry">' in page
+
+
+def test_tour_text_and_button_follow_the_role():
+    _bot()
+    owner = _client().get("/").text
+    assert "data-tour-start" in owner and "owner-withdraws" in owner and '"/bots/b1"' in owner
+    cashier = _cashier().get("/").text
+    assert "cashier-deposit" in cashier and "owner-" not in cashier
+    assert "site-tour" not in _client(login=False).get("/login").text
+
+
 def test_only_the_owner_changes_prices(monkeypatch):
     monkeypatch.setattr(main, "fetch_market_rate", lambda: pytest.fail("a cashier must not refresh the rate"))
     info = _bot(cashier_user="cash1", withdraw_fee=15)

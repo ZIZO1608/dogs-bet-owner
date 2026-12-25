@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/panel.css?v=4">
+  <link rel="stylesheet" href="/static/panel.css?v=5">
 </head>
 <body>
 {% include "_icons.html" %}
@@ -25,20 +25,21 @@
     </a>
     <nav class="nav" aria-label="القائمة">
       <a href="/" {% if active == 'home' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-home"/></svg>الرئيسية</a>
-      <a href="/deposits" {% if active == 'deposits' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-in"/></svg>الشحن{% if c.deposits %}<span class="badge">{{ c.deposits }}</span>{% endif %}</a>
+      <a href="/deposits" data-tour="nav-deposits" {% if active == 'deposits' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-in"/></svg>الشحن{% if c.deposits %}<span class="badge">{{ c.deposits }}</span>{% endif %}</a>
       {% if is_owner %}
-      <a href="/withdraws" {% if active == 'withdraws' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-out"/></svg>السحب{% if c.withdraws %}<span class="badge">{{ c.withdraws }}</span>{% endif %}</a>
-      <a href="/users" {% if active == 'users' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-users"/></svg>اللاعبين</a>
+      <a href="/withdraws" data-tour="nav-withdraws" {% if active == 'withdraws' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-out"/></svg>السحب{% if c.withdraws %}<span class="badge">{{ c.withdraws }}</span>{% endif %}</a>
+      <a href="/users" data-tour="nav-users" {% if active == 'users' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-users"/></svg>اللاعبين</a>
       {% endif %}
       {% if is_owner %}
-      <div class="nav-label">الإعدادات</div>
-      <a href="/prices" {% if active == 'prices' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-rate"/></svg>الأسعار والحدود</a>
-      <a href="/offers" {% if active == 'offers' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-gift"/></svg>العروض والكوبونات</a>
-      <a href="/bots" {% if active == 'bots' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-bot"/></svg>البوتات</a>
-      <a href="/settings" {% if active == 'settings' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-key"/></svg>ShamCash والتنبيهات</a>
+      <div class="nav-label" data-tour="nav-group">الإعدادات</div>
+      <a href="/prices" data-tour="nav-prices" {% if active == 'prices' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-rate"/></svg>الأسعار والحدود</a>
+      <a href="/offers" data-tour="nav-offers" {% if active == 'offers' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-gift"/></svg>العروض والكوبونات</a>
+      <a href="/bots" data-tour="nav-bots" {% if active == 'bots' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-bot"/></svg>البوتات</a>
+      <a href="/settings" data-tour="nav-settings" {% if active == 'settings' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-key"/></svg>ShamCash والتنبيهات</a>
       {% endif %}
     </nav>
     <div class="side-foot">
+      {% if role %}<button type="button" class="ghost tour-btn" data-tour-start data-tour="tour-button"><svg class="icon"><use href="#i-help"/></svg>شرح اللوحة</button>{% endif %}
       <div class="who">
         <div class="avatar">{{ (user or '?')[:1] }}</div>
         <div><b>{{ user }}</b><span>{{ 'المالك' if is_owner else 'كاشير' }}</span></div>
@@ -54,7 +55,10 @@
         <div class="mark"><svg class="icon"><use href="#i-paw"/></svg></div>
         <b>Dogs Bet</b>
       </a>
-      {% if rate %}<span class="rate-chip">$1 = <b>{{ rate|num }}</b> ل.س</span>{% endif %}
+      <div class="mtop-end">
+        {% if rate %}<span class="rate-chip">$1 = <b>{{ rate|num }}</b> ل.س</span>{% endif %}
+        {% if role %}<button type="button" class="ghost tour-icon" data-tour-start data-tour="tour-button" aria-label="شرح اللوحة"><svg class="icon"><use href="#i-help"/></svg></button>{% endif %}
+      </div>
     </header>
 
     <main class="main">
@@ -67,19 +71,19 @@
 {% set more_active = active in ('prices', 'offers', 'bots', 'settings') %}
 <nav class="tabbar" aria-label="القائمة">
   <a href="/" {% if active == 'home' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-home"/></svg>الرئيسية</a>
-  <a href="/deposits" {% if active == 'deposits' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-in"/></svg>الشحن{% if c.deposits %}<span class="badge">{{ c.deposits }}</span>{% endif %}</a>
+  <a href="/deposits" data-tour="nav-deposits" {% if active == 'deposits' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-in"/></svg>الشحن{% if c.deposits %}<span class="badge">{{ c.deposits }}</span>{% endif %}</a>
   {% if is_owner %}
-  <a href="/withdraws" {% if active == 'withdraws' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-out"/></svg>السحب{% if c.withdraws %}<span class="badge">{{ c.withdraws }}</span>{% endif %}</a>
-  <a href="/users" {% if active == 'users' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-users"/></svg>اللاعبين</a>
+  <a href="/withdraws" data-tour="nav-withdraws" {% if active == 'withdraws' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-out"/></svg>السحب{% if c.withdraws %}<span class="badge">{{ c.withdraws }}</span>{% endif %}</a>
+  <a href="/users" data-tour="nav-users" {% if active == 'users' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-users"/></svg>اللاعبين</a>
   {% endif %}
   <details class="{{ 'active' if more_active }}">
-    <summary><svg class="icon"><use href="#i-more"/></svg>المزيد</summary>
+    <summary data-tour="{{ 'nav-group' if is_owner }}"><svg class="icon"><use href="#i-more"/></svg>المزيد</summary>
     <div class="more-menu">
       {% if is_owner %}
-      <a href="/prices" {% if active == 'prices' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-rate"/></svg>الأسعار والحدود</a>
-      <a href="/offers" {% if active == 'offers' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-gift"/></svg>العروض والكوبونات</a>
-      <a href="/bots" {% if active == 'bots' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-bot"/></svg>البوتات</a>
-      <a href="/settings" {% if active == 'settings' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-key"/></svg>ShamCash والتنبيهات</a>
+      <a href="/prices" data-tour="nav-prices" {% if active == 'prices' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-rate"/></svg>الأسعار والحدود</a>
+      <a href="/offers" data-tour="nav-offers" {% if active == 'offers' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-gift"/></svg>العروض والكوبونات</a>
+      <a href="/bots" data-tour="nav-bots" {% if active == 'bots' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-bot"/></svg>البوتات</a>
+      <a href="/settings" data-tour="nav-settings" {% if active == 'settings' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-key"/></svg>ShamCash والتنبيهات</a>
       {% endif %}
       <a href="/logout" class="out"><svg class="icon"><use href="#i-logout"/></svg>تسجيل الخروج</a>
     </div>
@@ -109,5 +113,6 @@
     if (e.key === "Escape") document.querySelectorAll(".tabbar details[open]").forEach(function (d) { d.removeAttribute("open"); });
   });
 </script>
+{% if role %}{% include "_tours.html" %}{% endif %}
 </body>
 </html>

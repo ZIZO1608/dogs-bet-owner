@@ -14,7 +14,7 @@
 {% if request.query_params.get('err') == 'neg' %}<div class="notice err"><svg class="icon"><use href="#i-alert"/></svg>لا يمكن أن يصبح الرصيد سالباً.</div>{% endif %}
 
 <form class="toolbar" method="get" action="/users" role="search">
-  <div class="search">
+  <div class="search" data-tour="pl-search">
     <svg class="icon"><use href="#i-search"/></svg>
     <input type="search" enterkeyhint="search" autocapitalize="none" name="q" value="{{ q }}" placeholder="ابحث بالاسم أو المعرّف أو Telegram ID" aria-label="بحث">
   </div>
@@ -47,7 +47,7 @@
         <td class="acts" data-label="">
           <div class="actions">
             <details class="inline">
-              <summary class="btn ghost sm">± تعديل الرصيد</summary>
+              <summary class="btn ghost sm" data-tour="pl-adjust">± تعديل الرصيد</summary>
               <form class="pop" method="post" action="/players/{{ item.bot.id }}/{{ item.key }}/adjust">
                 <input type="hidden" name="next" value="{{ here }}">
                 <input name="amount" type="number" step="0.01" required placeholder="5 / -2.5" dir="ltr" aria-label="المبلغ (سالب للخصم)">
@@ -60,7 +60,7 @@
               {% if p.banned %}
               <button type="submit" class="ghost sm">إلغاء الإيقاف</button>
               {% else %}
-              <button type="submit" class="danger sm" data-confirm="إيقاف {{ p.username }}؟ لن يستطيع استخدام البوت.">إيقاف</button>
+              <button type="submit" class="danger sm" data-tour="pl-ban" data-confirm="إيقاف {{ p.username }}؟ لن يستطيع استخدام البوت.">إيقاف</button>
               {% endif %}
             </form>
           </div>

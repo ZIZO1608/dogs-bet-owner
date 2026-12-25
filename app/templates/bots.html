@@ -7,7 +7,7 @@
     <h1>البوتات</h1>
     <p class="sub">كل بوت له كاشير وإعدادات ShamCash خاصة به.</p>
   </div>
-  <div class="top-actions"><a class="btn" href="/bots/new"><svg class="icon"><use href="#i-plus"/></svg>بوت جديد</a></div>
+  <div class="top-actions"><a class="btn" data-tour="bots-new" href="/bots/new"><svg class="icon"><use href="#i-plus"/></svg>بوت جديد</a></div>
 </div>
 {% if request.query_params.get('deleted') %}<div class="notice ok"><svg class="icon"><use href="#i-check"/></svg>تم حذف البوت وإيقافه. بقيت نسخة من بياناته محفوظة على السيرفر.</div>{% endif %}
 {% if request.query_params.get('logo') %}<div class="notice ok"><svg class="icon"><use href="#i-check"/></svg>تم حفظ اللوجو.</div>{% endif %}
@@ -20,7 +20,7 @@
       {% set st = b.status or 'saved' %}
       <tr>
         <td class="primary" data-label="الاسم"><a href="/bots/{{ b.id }}">{{ b.name }}</a></td>
-        <td data-label="الحالة">{% set bs = bot_status(st) %}<span class="pill {{ bs[1] }}" title="{{ st }}">{{ bs[0] }}</span></td>
+        <td data-label="الحالة" data-tour="bots-status">{% set bs = bot_status(st) %}<span class="pill {{ bs[1] }}" title="{{ st }}">{{ bs[0] }}</span></td>
         <td class="n" data-label="اللاعبين">{{ (b.players or {})|length }}</td>
         <td data-label="الكاشير">{{ b.cashier_user or '—' }}</td>
         <td data-label="أُنشئ">{{ b.created|when }}</td>
