@@ -6,8 +6,9 @@ import traceback
 
 import pytest
 
-from app import maker
-from tests.test_panel import _bot, _client, clean_state, main, runner  # noqa: F401  (fixture)
+from tests.test_panel import _bot, _client, clean_state, main, runner  # noqa: F401  (fixture; sets DATA_DIR, so it comes first)
+
+maker = main.maker
 
 MAIN, NEW = "900:main-token", "555:new-token"
 OWNER, STRANGER = 11, 66
@@ -113,7 +114,7 @@ def test_whole_way_from_name_to_running_bot(tg):
 
     page = c.get(f"/bots/auto/{code}")
     assert page.url.path == f"/bots/{bot_id}" and info["cashier_user"] in page.text and "انسخ كلمة المرور الآن" in page.text
-    password = page.text.split('<b class="mono"><bdi dir="ltr">')[1].split("<")[0]
+    password = page.text.split('<b class="mono">')[1].split("<")[0]
     assert "انسخ كلمة المرور الآن" not in c.get(f"/bots/auto/{code}").text  # shown once
     r = _client(login=False).post("/login", data={"username": info["cashier_user"], "password": password}, follow_redirects=False)
     assert r.headers["location"] == "/"
