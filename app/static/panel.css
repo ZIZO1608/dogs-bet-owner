@@ -120,6 +120,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
   font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums;
 }
 .side-foot { margin-top: auto; display: flex; flex-direction: column; gap: 8px; }
+.tour-btn { width: 100%; }
 .who {
   display: flex; align-items: center; gap: 10px;
   padding: 10px 12px; border-radius: var(--radius-sm);
@@ -396,6 +397,8 @@ td bdi { overflow-wrap: anywhere; }
   .mtop .brand { padding: 0; min-height: 44px; }
   .mtop .mark { width: 34px; height: 34px; border-radius: 10px; }
   .mtop .brand b { font-size: 15px; }
+  .mtop-end { display: flex; align-items: center; gap: 8px; }
+  .tour-icon { width: 44px; min-height: 44px; padding: 0; border-color: transparent; color: var(--muted); }
   .mtop .rate-chip { height: 32px; padding: 0 10px; font-size: 12px; }
 
   .tabbar {

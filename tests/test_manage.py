@@ -144,3 +144,12 @@ def test_failed_transfer_can_be_resent_from_a_phone():
     page = _client().get("/bots/b1").text
     # On phones an action cell without .actions is hidden, so the button must be inside one.
     assert '<div class="actions"><form method="post" action="/bots/b1/transfers/t1/retry">' in page
+
+
+def test_tour_text_and_button_follow_the_role():
+    _bot()
+    owner = _client().get("/").text
+    assert "data-tour-start" in owner and "owner-withdraws" in owner and '"/bots/b1"' in owner
+    cashier = _cashier().get("/").text
+    assert "cashier-deposit" in cashier and "owner-" not in cashier
+    assert "site-tour" not in _client(login=False).get("/login").text

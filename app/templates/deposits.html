@@ -15,14 +15,14 @@
 
 {% if is_owner %}
 <div class="toolbar">
-  <nav class="tabs" aria-label="فلترة">
+  <nav class="tabs" data-tour="dep-tabs" aria-label="فلترة">
     {% for key, label in [('open', 'بانتظار القرار'), ('approved', 'مقبول'), ('rejected', 'مرفوض'), ('all', 'الكل')] %}
     <a href="/deposits?status={{ key }}" class="{{ 'on' if status == key }}">{{ label }}</a>
     {% endfor %}
   </nav>
 </div>
 <section class="card flush">
-  <div class="card-head"><div><h2>من البوتات</h2><p>«متحقق» = ShamCash أكّد العملية والمبلغ. «غير متحقق» = راجعها بنفسك قبل القبول.</p></div></div>
+  <div class="card-head" data-tour="dep-bots"><div><h2>من البوتات</h2><p>«متحقق» = ShamCash أكّد العملية والمبلغ. «غير متحقق» = راجعها بنفسك قبل القبول.</p></div></div>
   <div class="table-wrap">
     <table class="cards">
       <thead><tr><th>اللاعب</th><th>البوت</th><th class="n">طلب</th><th class="n">سيُضاف</th><th>رقم العملية</th><th>التحقق</th><th></th></tr></thead>
@@ -43,24 +43,24 @@
   <div class="card-head"><div><h2>تسجيل شحن يدوي</h2><p>لشحن تم خارج البوت. رقم العملية لا يمكن استخدامه مرتين.</p></div></div>
   <form method="post" action="/deposits">
     <div class="form-grid">
-      <div class="field"><label for="f-player">اسم اللاعب</label><input id="f-player" name="player" required autocomplete="off" autocapitalize="none" placeholder="username"></div>
+      <div class="field" data-tour="man-player"><label for="f-player">اسم اللاعب</label><input id="f-player" name="player" required autocomplete="off" autocapitalize="none" placeholder="username"></div>
       <div class="field"><label for="f-amount">المبلغ</label><input id="f-amount" name="amount" type="number" step="0.01" min="0.01" required inputmode="decimal"></div>
-      <div class="field">
+      <div class="field" data-tour="man-currency">
         <label for="f-cur">العملة</label>
         <select id="f-cur" name="currency"><option value="USD">USD</option><option value="SYP">SYP — ليرة سورية</option></select>
       </div>
     </div>
     <div class="form-grid">
-      <div class="field"><label for="f-tx">رقم العملية / Transaction ID</label><input id="f-tx" name="tx_id" required class="mono" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></div>
+      <div class="field" data-tour="man-tx"><label for="f-tx">رقم العملية / Transaction ID</label><input id="f-tx" name="tx_id" required class="mono" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></div>
       <div class="field"><label for="f-method">طريقة الدفع</label><input id="f-method" name="method" value="ShamCash"></div>
       <div class="field"><label for="f-note">ملاحظة</label><input id="f-note" name="note"></div>
     </div>
-    <div class="form-foot row-gap"><button type="submit"><svg class="icon"><use href="#i-plus"/></svg>تسجيل الشحن</button></div>
+    <div class="form-foot row-gap"><button type="submit" data-tour="man-save"><svg class="icon"><use href="#i-plus"/></svg>تسجيل الشحن</button></div>
   </form>
 </section>
 
 <section class="card flush row-gap">
-  <div class="card-head"><div><h2>{{ 'الشحن اليدوي' if is_owner else 'سجل شحناتي' }}</h2></div></div>
+  <div class="card-head" data-tour="man-list"><div><h2>{{ 'الشحن اليدوي' if is_owner else 'سجل شحناتي' }}</h2></div></div>
   <div class="table-wrap">
     <table class="cards">
       <thead><tr><th>اللاعب</th>{% if is_owner %}<th>الكاشير</th>{% endif %}<th class="n">المبلغ</th><th>رقم العملية</th><th>الوقت</th><th>الحالة</th><th></th></tr></thead>

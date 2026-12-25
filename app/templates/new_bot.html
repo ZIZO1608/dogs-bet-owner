@@ -15,11 +15,11 @@
     <section class="card">
       <div class="card-head"><div><h2>البوت</h2></div></div>
       <label for="n-name">اسم البوت</label><input id="n-name" name="name" value="{{ form.name }}" required placeholder="Dogs Bet 1">
-      <label for="n-token">Bot token</label><input id="n-token" name="token" required class="mono" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="123456:ABC..." autocomplete="off">
+      <label for="n-token">Bot token</label><input id="n-token" data-tour="new-token" name="token" required class="mono" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="123456:ABC..." autocomplete="off">
       <div class="card-head row-gap"><div><h2>الكاشير</h2><p>اتركه فارغاً لنولّد اسماً وكلمة مرور قوية تلقائياً.</p></div></div>
       <label for="n-cu">اسم الكاشير</label><input id="n-cu" name="cashier_user" value="{{ form.cashier_user }}" autocapitalize="none" placeholder="اختياري" autocomplete="off">
       <label for="n-cp">كلمة مرور الكاشير</label><input id="n-cp" name="cashier_pass" type="password" minlength="8" placeholder="8 أحرف على الأقل" autocomplete="new-password">
-      <label class="check"><input type="checkbox" name="generate" value="1"> توليد كاشير تلقائي</label>
+      <label class="check" data-tour="new-cashier"><input type="checkbox" name="generate" value="1"> توليد كاشير تلقائي</label>
     </section>
     <section class="card">
       <div class="card-head"><div><h2>ShamCash لهذا البوت</h2><p>تظهر للاعب عند الشحن. يمكن تعديلها لاحقاً.</p></div></div>
@@ -28,6 +28,6 @@
       <label for="n-s3">Secret 3</label><input id="n-s3" name="shamcash_secret3" value="{{ form.shamcash_secret3 }}" class="mono" autocomplete="off" spellcheck="false">
     </section>
   </div>
-  <div class="form-foot row-gap"><button type="submit">إنشاء وتشغيل</button><a class="btn ghost" href="/bots">إلغاء</a></div>
+  <div class="form-foot row-gap"><button type="submit" data-tour="new-save">إنشاء وتشغيل</button><a class="btn ghost" href="/bots">إلغاء</a></div>
 </form>
 {% endblock %}

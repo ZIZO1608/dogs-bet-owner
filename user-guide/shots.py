@@ -61,6 +61,7 @@ PHONE = {"width": 390, "height": 800}
 nav = lambda n: f".tabbar > :nth-child({n})"
 config("phone", 8203, *OWNER, PHONE, [
     S("home-phone", "/", callouts=co(rate=".rate-chip", todo=".notice", tabs=".tabbar")),
+    S("tour-menu", "/", None, [{"click": ".mtop [data-tour-start]"}, {"wait_for": "site-tour .item"}], co(help=".mtop [data-tour-start]", pick="site-tour .item[data-id=owner-start]", voice="site-tour [data-a=voice]")),
     S("more", "/", actions=[{"click": ".tabbar summary"}], callouts=co(prices=".more-menu a:nth-child(1)", offers=".more-menu a:nth-child(2)", bots=".more-menu a:nth-child(3)", sham=".more-menu a:nth-child(4)", out=".more-menu a:nth-child(5)")),
     S("login", "/logout", ".login", callouts=co(user="#l-user", pw="#l-pass", go="button")),
 ], hide_bars=False)

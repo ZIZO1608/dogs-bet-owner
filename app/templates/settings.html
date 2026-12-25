@@ -12,9 +12,9 @@
 <section class="card" style="max-width:640px">
   <form method="post">
     <label for="s-api">API key من api.payment-api.shop</label>
-    <input id="s-api" name="shamcash_api_key" type="password" autocomplete="off" value=""
+    <input id="s-api" data-tour="set-api" name="shamcash_api_key" type="password" autocomplete="off" value=""
            placeholder="{{ 'محفوظ — اتركه فارغاً للإبقاء عليه' if settings.shamcash_api_key else 'غير مضبوط' }}">
-    <label for="s-1">Secret 1</label><input id="s-1" name="shamcash_secret1" value="{{ settings.shamcash_secret1 }}" class="mono">
+    <label for="s-1">Secret 1</label><input id="s-1" data-tour="set-secret" name="shamcash_secret1" value="{{ settings.shamcash_secret1 }}" class="mono">
     <label for="s-2">Secret 2</label><input id="s-2" name="shamcash_secret2" value="{{ settings.shamcash_secret2 }}" class="mono">
     <label for="s-3">Secret 3</label><input id="s-3" name="shamcash_secret3" value="{{ settings.shamcash_secret3 }}" class="mono">
     <p class="hint">الكاشير لا يرى هذه الصفحة.</p>
@@ -31,9 +31,9 @@
   {% elif o == 'bad' %}<div class="notice err" role="alert"><svg class="icon"><use href="#i-alert"/></svg>لم يتم الحفظ: المعرّف أرقام فقط، وليس اسم المستخدم.</div>{% endif %}
   <form method="post" action="/settings/owner">
     <label for="s-owner">Telegram ID الخاص بك</label>
-    <input id="s-owner" name="owner_telegram_id" value="{{ settings.owner_telegram_id }}" inputmode="numeric" autocomplete="off" class="mono" placeholder="123456789">
+    <input id="s-owner" data-tour="set-owner" name="owner_telegram_id" value="{{ settings.owner_telegram_id }}" inputmode="numeric" autocomplete="off" class="mono" placeholder="123456789">
     <p class="hint">أرسل أي رسالة إلى @userinfobot لتعرف رقمك، ثم افتح البوت الخاص بك واضغط Start. اتركه فارغاً لإيقاف التنبيهات.</p>
-    <div class="form-foot row-gap"><button type="submit">حفظ وإرسال تجربة</button></div>
+    <div class="form-foot row-gap"><button type="submit" data-tour="set-owner-save">حفظ وإرسال تجربة</button></div>
   </form>
 </section>
 {% endblock %}
