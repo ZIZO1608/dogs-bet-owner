@@ -461,6 +461,9 @@ def test_currency_is_chosen_on_the_bot_page(pounds):
         c.post("/bots/b1/settings", data={**form, **bad})
         assert pounds.info["agent_currency"] == "NPS1"
     assert 'value="NPS1" selected' in c.get("/bots/b1").text
+    pounds.info["agent_currency"] = "NPS100"
+    page = c.get("/bots/b1").text  # the new pound is simply "NPS"; the old one is only shown to a bot that has it
+    assert 'value="NPS100" selected>NPS</option>' in page and "NPS1\"" not in page and "سورية جديدة" not in page
 
 
 def test_save_and_test_uses_what_was_just_typed(site):
