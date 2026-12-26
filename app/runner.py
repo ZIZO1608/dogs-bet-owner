@@ -543,6 +543,20 @@ def auto_transfer_on(info: dict) -> bool:
     return bool(info.get("auto_transfer")) and agent.configured(info)
 
 
+def _site_money(info: dict, amount: float) -> dict:
+    """The amount in the platform's currency. Empty without a usable rate: the transfer is then refused, not guessed."""
+    try:
+        return agent.to_site(info, amount)
+    except agent.Refused:
+        return {}
+
+
+def _move_on_site(move, info: dict, transfer: dict) -> None:
+    if not transfer.get("site_amount"):
+        raise agent.Refused("سعر الدولار غير جاهز أو غير منطقي")
+    move(info, transfer["account"], transfer["site_amount"], f"bot {transfer['id']}", transfer["site_currency"])
+
+
 def begin_transfer(info: dict, player: dict | None, amount: float, account: str | None, deposit_id: str) -> dict | None:
     """Take the money out of the bot balance and record the transfer. The caller saves bots.json BEFORE sending,
     so a crash can never lose track of money. None = nothing to send, the money stays in the bot balance."""
@@ -560,6 +574,7 @@ def begin_transfer(info: dict, player: dict | None, amount: float, account: str 
         "telegram_id": player["telegram_id"],
         "account": account,
         "amount": amount,
+        **_site_money(info, amount),
         "status": "sending",
         "time": now_local().strftime("%Y-%m-%d %H:%M"),
     }
@@ -576,6 +591,7 @@ def begin_site_withdraw(info: dict, player: dict, account: str, amount: float, f
         "telegram_id": player["telegram_id"],
         "account": account,
         "amount": _money(amount),
+        **_site_money(info, _money(amount)),
         "fee": fee,
         "destination": destination,
         "status": "sending",
@@ -627,8 +643,7 @@ async def finish(work) -> None:
 async def run_site_withdraw(bot_id: str, info: dict, transfer: dict) -> None:
     """Take the money from the platform once, then tell the player and the owner how it ended."""
     try:
-        await asyncio.to_thread(agent.take_from_player, info, transfer["account"], transfer["amount"],
-                                f"bot {transfer['id']}")
+        await asyncio.to_thread(_move_on_site, agent.take_from_player, info, transfer)
     except agent.Refused as exc:
         transfer.update(status="failed", reason=str(exc))
         save_bots(_store)
@@ -650,8 +665,7 @@ async def run_site_withdraw(bot_id: str, info: dict, transfer: dict) -> None:
 async def run_transfer(bot_id: str, info: dict, transfer: dict) -> None:
     """Send it once, save what happened, and tell the owner if something needs them."""
     try:
-        await asyncio.to_thread(agent.send_to_player, info, transfer["account"], transfer["amount"],
-                                f"bot {transfer['id']}")
+        await asyncio.to_thread(_move_on_site, agent.send_to_player, info, transfer)
         transfer["status"] = "sent"
     except agent.Refused as exc:
         transfer["reason"] = str(exc)

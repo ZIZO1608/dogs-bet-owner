@@ -376,3 +376,88 @@ def test_restart_during_a_withdrawal(rich):
     asyncio.run(runner.close_interrupted_transfers([transfer]))
     _decide(transfer, "arrived")
     assert rich.info["withdraws"][0]["net"] == 45 and rich.received == []
+
+
+# ── an agent whose wallet is in Syrian pounds ─────────────────────────────────
+
+
+@pytest.fixture
+def pounds(site):
+    """13,250 old pounds per dollar, so 1$ = 132.50 new pounds."""
+    site.currency, site.balance = "NPS", 39750  # 300$
+    site.info.update(agent_currency="NPS100", syp_rate=13250)
+    return site
+
+
+def test_deposit_is_sent_in_pounds(pounds):
+    pounds.approve()
+    body = pounds.received[0]
+    assert (body["amount"], body["currencyCode"], body["currency"]) == (2650.0, "NPS", "NPS")
+    assert pounds.player["balance"] == 100.0 and "2,650 NPS" in pounds.tg.session.to(7)[-1]
+    assert "2,650.00 NPS" in _client().get("/bots/b1").text
+
+
+def test_old_pounds_are_a_separate_choice(pounds):
+    pounds.info["agent_currency"] = "NPS1"
+    pounds.approve()
+    assert pounds.received[0]["amount"] == 265000.0
+
+
+def test_withdrawal_reads_and_takes_pounds(pounds):
+    tg = pounds.tg  # noqa: F811
+    pounds.player["balance"] = 0.0
+    assert "300$" in tg.say("سحب")
+    for text in ("300", "ACC-1234", "تأكيد"):  # all of it
+        tg.say(text)
+    assert (pounds.received[0]["amount"], pounds.received[0]["currencyCode"]) == (-39750.0, "NPS")
+    assert pounds.info["withdraws"][0]["amount"] == 300
+
+
+@pytest.mark.parametrize("balance", [0.01, 1, 99.99, 132.49, 1000, 7777.77, 39749.99])
+@pytest.mark.parametrize("rate", [13250, 13333, 11987.5])
+def test_the_whole_balance_is_never_more_than_there_is(pounds, balance, rate):
+    pounds.balance, pounds.info["syp_rate"] = balance, rate
+    shown = agent.player_balance(pounds.info, "dog_1")
+    assert agent.to_site(pounds.info, shown)["site_amount"] <= balance < (shown + 0.02) * rate / 100
+
+
+@pytest.mark.parametrize("rate", [0, None, 132.5, float("nan")])
+def test_a_strange_rate_moves_nothing(pounds, rate):
+    pounds.info["syp_rate"] = rate
+    pounds.approve()
+    assert pounds.info["transfers"][0]["status"] == "failed" and pounds.player["balance"] == 120.0
+    pounds.player["balance"] = 0.0
+    assert pounds.received == [] and pounds.tg.say("سحب") == texts.SITE_UNAVAILABLE
+
+
+def test_amount_is_fixed_when_the_transfer_starts(pounds):
+    transfer = runner.begin_transfer(pounds.info, pounds.player, 20, "dog_1", "d1")
+    pounds.info.update(syp_rate=20000, agent_currency="USD")
+    asyncio.run(runner.run_transfer("b1", pounds.info, transfer))
+    assert (pounds.received[0]["amount"], pounds.received[0]["currencyCode"]) == (2650.0, "NPS")
+
+
+@pytest.mark.parametrize("wallet,choice", [("USD", "NPS100"), ("NPS", "USD")])
+def test_wrong_choice_moves_nothing(pounds, wallet, choice):
+    pounds.currency, pounds.info["agent_currency"] = wallet, choice
+    pounds.approve()
+    assert pounds.received == [] and pounds.player["balance"] == 120.0
+
+
+def test_unclear_transfer_tells_the_owner_pounds(pounds):
+    pounds.mode = "drop"
+    pounds.approve()
+    message, html = pounds.tg.session.to(OWNER)[-1], _client().get("/bots/b1").text
+    assert "39,750.00 NPS" in message and "2,650 NPS" in message
+    assert "هل رأيت 2,650.00 NPS في حساب dog_1" in html and "سيعود 20.00$" in html
+
+
+def test_currency_is_chosen_on_the_bot_page(pounds):
+    c, form = _client(), {"agent_base_url": pounds.url, "agent_username": "agent"}
+    assert "الموجود: USD" in c.post("/bots/b1/agent/test").text  # the test server's agent wallet is USD
+    c.post("/bots/b1/settings", data={**form, "agent_currency": "NPS1"})
+    assert pounds.info["agent_currency"] == "NPS1"
+    for bad in ({}, {"agent_currency": "EUR"}):
+        c.post("/bots/b1/settings", data={**form, **bad})
+        assert pounds.info["agent_currency"] == "NPS1"
+    assert 'value="NPS1" selected' in c.get("/bots/b1").text

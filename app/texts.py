@@ -154,6 +154,13 @@ def pay_shamcash(info: dict, amount: float, targets: list[str]) -> str:
     return "\n".join([*lines, "", "2️⃣ بعد الدفع أرسل <b>رقم العملية</b> هنا."])
 
 
+def _on_site(transfer: dict) -> str:
+    """The same money as the player sees it on the platform, when that isn't dollars."""
+    if not transfer.get("site_amount") or transfer.get("site_currency") == "USD":
+        return ""
+    return f" ({num(transfer['site_amount'])} {esc(transfer['site_currency'])})"
+
+
 def deposit_saved(row: dict) -> str:
     head = f"رقم الطلب: <code>{row['id']}</code>\n"
     if row["status"] == "verified":
@@ -171,7 +178,7 @@ def deposit_approved(credit: float, bonus: float, new_balance: float | None, tra
     if bonus:
         lines.append(f"🎁 بونص: <b>{usd(bonus)}</b>")
     if transfer and transfer["status"] == "sent":
-        lines.append(f"🎮 وصل إلى حسابك: <code>{esc(transfer['account'])}</code>")
+        lines.append(f"🎮 وصل إلى حسابك: <code>{esc(transfer['account'])}</code>{_on_site(transfer)}")
     elif transfer and transfer["status"] == "unclear":
         lines.append("⏳ التحويل إلى حسابك على الموقع قيد التأكد، وسيصلك إشعار.")
     elif new_balance is not None:
@@ -180,7 +187,7 @@ def deposit_approved(credit: float, bonus: float, new_balance: float | None, tra
 
 
 def transfer_arrived(transfer: dict) -> str:
-    return f"🎮 <b>وصل الشحن إلى حسابك</b>\n\n💵 {usd(transfer['amount'])}\n👤 <code>{esc(transfer['account'])}</code>"
+    return f"🎮 <b>وصل الشحن إلى حسابك</b>\n\n💵 {usd(transfer['amount'])}{_on_site(transfer)}\n👤 <code>{esc(transfer['account'])}</code>"
 
 
 def transfer_refunded(transfer: dict, new_balance: float | None) -> str:
@@ -310,7 +317,7 @@ def owner_withdraw(player: dict, row: dict, account: str | None = None) -> str:
 
 def owner_transfer(transfer: dict) -> str:
     head = (f"👤 {esc(transfer['player'])} · <code>{transfer['telegram_id']}</code>\n🎮 الحساب: <code>{esc(transfer['account'])}</code>\n"
-            f"💵 {usd(transfer['amount'])}\n📝 {esc(str(transfer.get('reason'))[:400])}")
+            f"💵 {usd(transfer['amount'])}{_on_site(transfer)}\n📝 {esc(str(transfer.get('reason'))[:400])}")
     if transfer.get("direction") == "in":
         if transfer["status"] == "failed":
             return f"❌ <b>المنصة لم تقبل سحباً من حساب لاعب</b>\n\n{head}\n\nلم يتحرك أي مبلغ، وتم إبلاغ اللاعب."

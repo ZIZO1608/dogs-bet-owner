@@ -51,9 +51,13 @@ deposit, withdrawal and support message is sent to you by the bot it happened in
 
 ## Money to and from the platform
 
-Off by default. Needs an agent login used **only** by this bot (a second login signs the bot out), a USD wallet, and
+Off by default. Needs an agent login used **only** by this bot (a second login signs the bot out) and
 permission for `registerPlayer`, `getPlayersForCurrentAgent`, `getPlayerBalanceById`, `depositToPlayer`,
 `withdrawFromPlayer` and `getAgentAllWallets`. "اختبار الاتصال" signs in and reads the agent's wallet without moving money.
+
+The bot counts in dollars. "عملة حساب الوكيل" on the bot page says what the agent's wallet is in: USD, or Syrian pounds
+(`NPS`), new (1 = 100 old) or old. Pounds are worked out from the panel's rate when a transfer starts, and saved with it
+(`site_amount`). A rate under 1000 old pounds per dollar is refused: it means the rate source changed its unit.
 
 The platform can't tell us whether an earlier transfer went through, so each one is sent once:
 
