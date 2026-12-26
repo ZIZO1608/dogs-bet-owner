@@ -152,12 +152,12 @@
              placeholder="{{ 'محفوظة — اتركها فارغة للإبقاء عليها' if bot.agent_password else 'غير مضبوطة' }}">
       <label for="b-cur">عملة حساب الوكيل</label>
       <select id="b-cur" name="agent_currency" data-tour="bot-currency">
-        {% for key, label in [('USD', 'دولار (USD)'), ('NPS100', 'ليرة سورية جديدة (NPS)'), ('NPS1', 'ليرة سورية قديمة (NPS)')] %}
+        {% for key, label in [('USD', 'USD'), ('NPS100', 'NPS')] + ([('NPS1', 'NPS (ليرة قديمة)')] if bot.agent_currency == 'NPS1' else []) %}
         <option value="{{ key }}" {{ 'selected' if (bot.agent_currency or 'USD') == key }}>{{ label }}</option>
         {% endfor %}
       </select>
       {% if bot.agent_currency in ('NPS100', 'NPS1') and bot.syp_rate %}<p class="hint">الآن 10$ = <bdi>{{ "{:,.2f}".format(10 * bot.syp_rate|float / (100 if bot.agent_currency == 'NPS100' else 1)) }} NPS</bdi> على المنصة.</p>
-      {% else %}<p class="hint">اسأل المنصة عن العملة قبل التفعيل. الليرة الجديدة = 100 قديمة، والاختيار الخاطئ يجعل المبلغ أكبر أو أصغر 100 مرة.</p>{% endif %}
+      {% else %}<p class="hint">اختر العملة الموجودة في محفظة الوكيل. كل <bdi>1 NPS</bdi> = 100 ليرة قديمة.</p>{% endif %}
       <label class="row-gap" data-tour="bot-auto" style="display:flex;gap:10px;align-items:center;min-height:44px">
         <input type="checkbox" name="auto_transfer" value="1" style="width:20px;height:20px;flex:none;margin:0" {{ 'checked' if bot.auto_transfer }}>
         <span>ربط الشحن والسحب بحسابات اللاعبين على المنصة</span></label>
