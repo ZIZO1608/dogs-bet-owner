@@ -88,6 +88,26 @@ agent.player_balance = lambda *a: 420.0
 agent.take_from_player = agent.send_to_player = lambda *a: None
 from app import main  # noqa: E402
 
+
+async def main_bot_ok(token):
+    return "dogs_main_bot"
+
+
+async def main_bot_start(token, username, on_token):
+    main.maker.state.update(status="running" if token else "off", username=username)
+
+
+main.maker.check, main.maker.start = main_bot_ok, main_bot_start
+
+
+@main.app.post("/demo-created")
+async def demo_created():
+    """Pretend the owner has just confirmed the newest request in Telegram."""
+    req = list(main.maker._requests.values())[-1]
+    await main.add_bot(req, "555123:demo-demo-demo-demo-demo-demo-demo-1")
+    req.update(tg_id=555123, tg_name="dogs_homs_bot", done=True)
+    return {}
+
 main.fetch_market_rate = lambda: RATE
 for name in ("cashier_damascus", "cashier_aleppo"):
     main.CASHIERS[name] = {"password_hash": main.hash_password("demo-cash-1"), "name": name}

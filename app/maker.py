@@ -187,7 +187,7 @@ async def _handle(token: str, update: dict) -> None:
     if len(words) == 2 and words[0] == "/start":
         await _opened(token, user_id, words[1])
     else:
-        await _say(token, user_id, "لإنشاء بوت جديد، افتح اللوحة واضغط «بوت جديد».")
+        await _say(token, user_id, "هذا البوت الرئيسي، واللاعبون لا يستخدمونه.\nلإنشاء بوت: افتح اللوحة، اضغط «بوت جديد»، ثم «فتح تيليجرام».")
 
 
 async def _finish(token: str, on_token) -> bool:

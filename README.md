@@ -5,7 +5,12 @@ Web panel for the owner and cashiers.
 ## Roles
 
 - **Owner** — bots, users, ShamCash secrets, dollar rate side, limits and withdraw fee.
-- **Cashier** — records manual deposits and sees the current rate and limits. Cannot change them.
+- **Cashier** — works only on the bot they are the cashier of: approves or rejects its deposits, pays or rejects its
+  withdrawals, answers its support messages and looks up its players. Also records manual deposits, which the owner approves.
+  Cannot change balances, stop players, settle unclear platform transfers, or see tokens, ShamCash secrets, prices and other bots.
+
+Every decision keeps the name of who made it (`by`). If two people open the same request, the second one is told it was
+already decided. The dashboard shows the owner what each cashier approved and paid today.
 
 ## Login
 

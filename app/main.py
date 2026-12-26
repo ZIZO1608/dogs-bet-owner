@@ -10,7 +10,7 @@ import secrets
 import time
 import urllib.error
 import urllib.request
-from urllib.parse import urlparse
+from urllib.parse import urlencode, urlparse
 
 from pathlib import Path
 
@@ -290,6 +290,23 @@ def require_owner(request: Request):
     return user if user and role_of(user) == "owner" else None
 
 
+def bots_of(user: str | None) -> list[dict]:
+    """The owner works with every bot, a cashier only with the bots they are the cashier of."""
+    role = role_of(user)
+    if role == "owner":
+        return list(BOTS.values())
+    return [bot for bot in BOTS.values() if role == "cashier" and bot.get("cashier_user") == user]
+
+
+def require_bot(request: Request, bot_id: str) -> tuple[str | None, dict | None]:
+    """(user, bot) if this person may handle the bot's requests, else (None, None)."""
+    user = require_login(request)
+    info = BOTS.get(bot_id)
+    if user and info and (role_of(user) == "owner" or info.get("cashier_user") == user):
+        return user, info
+    return None, None
+
+
 def _today() -> str:
     return now_local().strftime("%Y-%m-%d")
 
@@ -325,27 +342,30 @@ def _safe_next(target: str, fallback: str) -> str:
     return target if target.startswith("/") and not target.startswith("//") else fallback
 
 
-def _all_bot_deposits():
-    for bot in BOTS.values():
+def _bot_deposits_of(user: str | None):
+    for bot in bots_of(user):
         for row in bot.get("bot_deposits") or []:
             yield bot, row
 
 
-def _all_withdraws():
-    for bot in BOTS.values():
+def _withdraws_of(user: str | None):
+    for bot in bots_of(user):
         for row in bot.get("withdraws") or []:
             if row.get("id"):  # very old rows (before the fix) had no id and can't be acted on
                 yield bot, row
 
 
+def _waiting_support(user: str | None) -> int:
+    return sum(1 for bot in bots_of(user) for m in bot.get("support") or [] if m.get("id") and not m.get("reply"))
+
+
 def nav_counts(user: str | None) -> dict:
+    """What waits for this person's decision."""
+    deps = sum(1 for _, r in _bot_deposits_of(user) if r.get("status") in APPROVABLE)
     if role_of(user) == "owner":
-        deps = sum(1 for _, r in _all_bot_deposits() if r.get("status") in APPROVABLE)
         deps += sum(1 for r in load_deposits() if r.get("status") == "pending")
-        wds = sum(1 for _, r in _all_withdraws() if r.get("status") == "pending")
-        return {"deposits": deps, "withdraws": wds}
-    mine = sum(1 for r in load_deposits() if r.get("cashier") == user and r.get("status") == "pending")
-    return {"deposits": mine, "withdraws": 0}
+    return {"deposits": deps, "withdraws": sum(1 for _, r in _withdraws_of(user) if r.get("status") == "pending"),
+            "support": _waiting_support(user)}
 
 
 def page(request: Request, name: str, active: str, status_code: int = 200, **extra):
@@ -357,7 +377,7 @@ def page(request: Request, name: str, active: str, status_code: int = 200, **ext
         "role": role,
         "is_owner": role == "owner",
         "active": active,
-        "counts": nav_counts(user) if role else {"deposits": 0, "withdraws": 0},
+        "counts": nav_counts(user) if role else {"deposits": 0, "withdraws": 0, "support": 0},
         "rate": SETTINGS.get("syp_rate"),
         "first_bot": next(iter(BOTS), None),  # the guided tour opens this bot's page
     }
@@ -390,6 +410,14 @@ def owner_dashboard() -> dict:
         day = (now_local() - timedelta(days=i)).strftime("%Y-%m-%d")
         days[day] = 0.0
 
+    decided: dict[str, dict] = {}  # what each cashier approved and paid today
+
+    def add_decided(row: dict, key: str, value) -> None:
+        name = row.get("by")
+        if name and role_of(name) != "owner":
+            sums = decided.setdefault(name, {"approved": 0.0, "paid": 0.0})
+            sums[key] += float(value or 0)
+
     per_bot = []
     for bot in BOTS.values():
         b_today = b_pend_d = b_pend_w = 0
@@ -401,6 +429,7 @@ def owner_dashboard() -> dict:
                     dep_today += credit
                     dep_today_n += 1
                     b_today += credit
+                    add_decided(row, "approved", credit)
                 if when[:10] in days:
                     days[when[:10]] += credit
             elif row.get("status") in APPROVABLE:
@@ -414,6 +443,7 @@ def owner_dashboard() -> dict:
                 pending.append({"kind": "withdraw", "bot": bot, "row": row, "time": row.get("time", "")})
             elif row.get("status") == "paid" and str(row.get("decided_at") or "").startswith(today):
                 wd_today += float(row.get("net") or 0)
+                add_decided(row, "paid", row.get("net"))
         players = (bot.get("players") or {}).values()
         per_bot.append({
             "bot": bot,
@@ -426,7 +456,7 @@ def owner_dashboard() -> dict:
             "support": sum(1 for m in bot.get("support") or [] if m.get("id") and not m.get("reply")),
         })
 
-    cashiers = {name: {"name": name, "count": 0, "sum": 0.0, "pending": 0} for name in CASHIERS}
+    cashiers = {name: {"name": name, "count": 0, "sum": 0.0, "pending": 0} for name in [*CASHIERS, *decided]}
     for row in load_deposits():
         c = cashiers.setdefault(row.get("cashier") or "—", {"name": row.get("cashier") or "—", "count": 0, "sum": 0.0, "pending": 0})
         if row.get("status") == "pending":
@@ -443,6 +473,8 @@ def owner_dashboard() -> dict:
             if when[:10] in days:
                 days[when[:10]] += usd
 
+    for name, row in cashiers.items():
+        row.update({k: round(v, 2) for k, v in decided.get(name, {"approved": 0.0, "paid": 0.0}).items()})
     pending.sort(key=lambda item: item["time"], reverse=True)
     peak = max(days.values()) or 1
     chart = [{"day": d[5:], "value": round(v, 2), "pct": round(v / peak * 100)} for d, v in days.items()]
@@ -455,7 +487,7 @@ def owner_dashboard() -> dict:
         "players": sum(b["players"] for b in per_bot),
         "balances": round(sum(b["balances"] for b in per_bot), 2),
         "per_bot": per_bot,
-        "cashiers": sorted(cashiers.values(), key=lambda c: -c["sum"]),
+        "cashiers": sorted(cashiers.values(), key=lambda c: -(c["approved"] + c["paid"] + c["sum"])),
         "chart": chart,
         "week_total": round(sum(days.values()), 2),
     }
@@ -992,13 +1024,23 @@ async def test_agent(request: Request, bot_id: str):
     return RedirectResponse(f"/bots/{bot_id}#agent", status_code=303)
 
 
+def _bot_home(user: str, bot_id: str) -> str:
+    return f"/bots/{bot_id}" if role_of(user) == "owner" else "/"
+
+
+def _too_late(target: str, user: str, bot_id: str, row: dict | None) -> RedirectResponse:
+    """The owner and the cashier can open the same request. The second one must hear that it was already decided,
+    above all before paying a withdrawal twice."""
+    back = _safe_next(target, _bot_home(user, bot_id))
+    who = (row or {}).get("by") or ""
+    return RedirectResponse(f"{back}{'&' if '?' in back else '?'}{urlencode({'late': who or '1'})}", status_code=303)
+
+
 @app.post("/bots/{bot_id}/deposits/{deposit_id}/approve")
 async def approve_bot_deposit(request: Request, bot_id: str, deposit_id: str, next: str = Form("")):
-    if not require_owner(request):
-        return RedirectResponse("/")
-    info = BOTS.get(bot_id)
+    user, info = require_bot(request, bot_id)
     if not info:
-        return RedirectResponse("/bots")
+        return RedirectResponse("/", status_code=303)
     row = _find(info.get("bot_deposits"), deposit_id)
     # Status is changed BEFORE any await, so a double click can't credit twice.
     if row and row.get("status") in APPROVABLE:
@@ -1008,6 +1050,7 @@ async def approve_bot_deposit(request: Request, bot_id: str, deposit_id: str, ne
         row["status"] = "approved"
         row["credited"] = _money(credit + bonus)
         row["bonus"] = bonus
+        row["by"] = user
         row["approved_at"] = now_local().strftime("%Y-%m-%d %H:%M")
         if player is not None:
             player["balance"] = _money(_money(player.get("balance")) + credit + bonus)
@@ -1021,50 +1064,53 @@ async def approve_bot_deposit(request: Request, bot_id: str, deposit_id: str, ne
                          texts.deposit_approved(credit, bonus, player["balance"] if player is not None else None, transfer))
 
         await finish(work())
-    return RedirectResponse(_safe_next(next, f"/bots/{bot_id}"), status_code=303)
+    else:
+        return _too_late(next, user, bot_id, row)
+    return RedirectResponse(_safe_next(next, _bot_home(user, bot_id)), status_code=303)
 
 
 @app.post("/bots/{bot_id}/deposits/{deposit_id}/reject")
 async def reject_bot_deposit(request: Request, bot_id: str, deposit_id: str, next: str = Form("")):
-    if not require_owner(request):
-        return RedirectResponse("/")
-    info = BOTS.get(bot_id)
+    user, info = require_bot(request, bot_id)
     if not info:
-        return RedirectResponse("/bots")
+        return RedirectResponse("/", status_code=303)
     row = _find(info.get("bot_deposits"), deposit_id)
     if row and row.get("status") in APPROVABLE:
         row["status"] = "rejected"
+        row["by"] = user
         save_bots(BOTS)
         await notify(bot_id, int(row.get("telegram_id") or 0), texts.deposit_rejected(row))
-    return RedirectResponse(_safe_next(next, f"/bots/{bot_id}"), status_code=303)
+    else:
+        return _too_late(next, user, bot_id, row)
+    return RedirectResponse(_safe_next(next, _bot_home(user, bot_id)), status_code=303)
 
 
 @app.post("/bots/{bot_id}/withdraws/{withdraw_id}/paid")
 async def mark_withdraw_paid(request: Request, bot_id: str, withdraw_id: str, next: str = Form("")):
-    if not require_owner(request):
-        return RedirectResponse("/")
-    info = BOTS.get(bot_id)
+    user, info = require_bot(request, bot_id)
     if not info:
-        return RedirectResponse("/bots")
+        return RedirectResponse("/", status_code=303)
     row = _find(info.get("withdraws"), withdraw_id)
     if row and row.get("status") == "pending":
         row["status"] = "paid"
+        row["by"] = user
         row["decided_at"] = now_local().strftime("%Y-%m-%d %H:%M")
         save_bots(BOTS)
         await notify(bot_id, int(row.get("telegram_id") or 0), texts.withdraw_paid(row))
-    return RedirectResponse(_safe_next(next, f"/bots/{bot_id}"), status_code=303)
+    else:
+        return _too_late(next, user, bot_id, row)
+    return RedirectResponse(_safe_next(next, _bot_home(user, bot_id)), status_code=303)
 
 
 @app.post("/bots/{bot_id}/withdraws/{withdraw_id}/reject")
 async def reject_withdraw(request: Request, bot_id: str, withdraw_id: str, next: str = Form("")):
-    if not require_owner(request):
-        return RedirectResponse("/")
-    info = BOTS.get(bot_id)
+    user, info = require_bot(request, bot_id)
     if not info:
-        return RedirectResponse("/bots")
+        return RedirectResponse("/", status_code=303)
     row = _find(info.get("withdraws"), withdraw_id)
     if row and row.get("status") == "pending":
         row["status"] = "rejected"
+        row["by"] = user
         row["decided_at"] = now_local().strftime("%Y-%m-%d %H:%M")
         player = (info.get("players") or {}).get(str(row.get("telegram_id")))
         if player is not None:  # give the held money back
@@ -1072,28 +1118,39 @@ async def reject_withdraw(request: Request, bot_id: str, withdraw_id: str, next:
         save_bots(BOTS)
         await notify(bot_id, int(row.get("telegram_id") or 0),
                      texts.withdraw_rejected(row, player["balance"] if player is not None else None))
-    return RedirectResponse(_safe_next(next, f"/bots/{bot_id}"), status_code=303)
+    else:
+        return _too_late(next, user, bot_id, row)
+    return RedirectResponse(_safe_next(next, _bot_home(user, bot_id)), status_code=303)
 
 
 @app.post("/bots/{bot_id}/support/{message_id}/reply")
 async def reply_support(request: Request, bot_id: str, message_id: str, text: str = Form("")):
-    if not require_owner(request):
-        return RedirectResponse("/")
-    info = BOTS.get(bot_id)
+    user, info = require_bot(request, bot_id)
     if not info:
-        return RedirectResponse("/bots")
+        return RedirectResponse("/", status_code=303)
     row, text = _find(info.get("support"), message_id), text.strip()[:2000]
     result = ""
     if row and text and not row.get("reply"):
         # Only marked as answered if Telegram really delivered it.
         if await notify(bot_id, int(row.get("telegram_id") or 0), texts.support_reply(text)):
             row["reply"] = text
+            row["by"] = user
             row["replied_at"] = now_local().strftime("%Y-%m-%d %H:%M")
             save_bots(BOTS)
             result = "?replied=1"
         else:
             result = "?reply_err=1"
-    return RedirectResponse(f"/bots/{bot_id}{result}#support", status_code=303)
+    back = f"/bots/{bot_id}" if role_of(user) == "owner" else "/support"
+    return RedirectResponse(f"{back}{result}#support", status_code=303)
+
+
+@app.get("/support", response_class=HTMLResponse)
+async def support_page(request: Request):
+    """The cashier's place for support messages. The owner answers on each bot's page."""
+    user = require_login(request)
+    if not user or role_of(user) == "owner":
+        return RedirectResponse("/bots" if user else "/login")
+    return page(request, "support.html", "support", bots=bots_of(user))
 
 
 @app.get("/offers", response_class=HTMLResponse)
@@ -1173,14 +1230,13 @@ async def deposits_page(request: Request):
     bot_rows = []
     if role_of(user) != "owner":
         rows = [d for d in rows if d.get("cashier") == user]
-    else:
-        status = request.query_params.get("status", "open")
-        for bot, row in _all_bot_deposits():
-            if status == "all" or (status == "open" and row.get("status") in APPROVABLE) or row.get("status") == status:
-                bot_rows.append({"bot": bot, "row": row})
-        bot_rows.sort(key=lambda item: str(item["row"].get("time", "")), reverse=True)
+    status = request.query_params.get("status", "open")
+    for bot, row in _bot_deposits_of(user):
+        if status == "all" or (status == "open" and row.get("status") in APPROVABLE) or row.get("status") == status:
+            bot_rows.append({"bot": bot, "row": row})
+    bot_rows.sort(key=lambda item: str(item["row"].get("time", "")), reverse=True)
     return page(request, "deposits.html", "deposits", deposits=rows, bot_rows=bot_rows[:200],
-                status=request.query_params.get("status", "open"))
+                status=status, my_bots=bots_of(user))
 
 
 @app.post("/deposits")
@@ -1370,12 +1426,14 @@ async def save_owner_telegram(request: Request, owner_telegram_id: str = Form(""
 
 @app.get("/users", response_class=HTMLResponse)
 async def users_page(request: Request):
-    if not require_owner(request):
-        return RedirectResponse("/")
+    """Cashiers can look up their bot's players; only the owner changes a balance or stops a player."""
+    user = require_login(request)
+    if not user:
+        return RedirectResponse("/login")
     q = request.query_params.get("q", "").strip().lower()
     bot_filter = request.query_params.get("bot", "")
     players = []
-    for bot in BOTS.values():
+    for bot in bots_of(user):
         if bot_filter and bot.get("id") != bot_filter:
             continue
         deposits_by_player: dict[str, list] = {}
@@ -1395,7 +1453,7 @@ async def users_page(request: Request):
             })
     players.sort(key=lambda item: -float(item["p"].get("balance") or 0))
     return page(request, "users.html", "users", players=players[:300], total=len(players),
-                q=request.query_params.get("q", ""), bot_filter=bot_filter, bots=list(BOTS.values()))
+                q=request.query_params.get("q", ""), bot_filter=bot_filter, bots=bots_of(user))
 
 
 def _player_or_none(bot_id: str, telegram_id: str):
@@ -1447,15 +1505,16 @@ async def toggle_ban(request: Request, bot_id: str, telegram_id: str, next: str 
 
 @app.get("/withdraws", response_class=HTMLResponse)
 async def withdraws_page(request: Request):
-    if not require_owner(request):
-        return RedirectResponse("/")
+    user = require_login(request)
+    if not user:
+        return RedirectResponse("/login")
     status = request.query_params.get("status", "pending")
     rows = [
         {"bot": bot, "row": row}
-        for bot, row in _all_withdraws()
+        for bot, row in _withdraws_of(user)
         if status == "all" or row.get("status") == status
     ]
     rows.sort(key=lambda item: str(item["row"].get("time", "")), reverse=True)
-    pending = [row for _, row in _all_withdraws() if row.get("status") == "pending"]
+    pending = [row for _, row in _withdraws_of(user) if row.get("status") == "pending"]
     return page(request, "withdraws.html", "withdraws", rows=rows[:300], status=status,
                 pending_sum=round(sum(float(r.get("net") or 0) for r in pending), 2))

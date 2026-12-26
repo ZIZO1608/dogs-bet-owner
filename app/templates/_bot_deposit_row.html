@@ -14,6 +14,7 @@
     {% else %}<span class="pill">{{ d.status }}</span>{% endif %}
     {% if d.check and d.check.amount %}<span class="meta"><bdi dir="ltr">ShamCash: {{ d.check.amount|num }} {{ d.check.currency }}</bdi></span>{% endif %}
     {% if d.reason %}<span class="meta"><bdi>{{ d.reason }}</bdi></span>{% endif %}
+    {% if d.by %}<span class="meta">بواسطة <bdi>{{ d.by }}</bdi></span>{% endif %}
     {% if d.bonus %}<span class="meta">+ بونص كوبون {{ d.bonus|usd }}</span>{% endif %}
   </td>
   <td class="acts" data-label="">

@@ -202,7 +202,7 @@ def test_cashier_dashboard_renders_and_owner_pages_are_hidden():
     c = _client(login=False)
     assert c.post("/login", data={"username": "cash9", "password": "cashier-pass-9"}, follow_redirects=False).status_code == 303
     assert c.get("/").status_code == 200
-    for url in ("/withdraws", "/users", "/bots", "/settings"):
+    for url in ("/bots", "/settings"):
         assert c.get(url, follow_redirects=False).status_code in (302, 303, 307), url
 
 

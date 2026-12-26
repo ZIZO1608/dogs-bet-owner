@@ -6,7 +6,7 @@
   <div>
     <p class="kicker">لوحة التحكم</p>
     <h1>أهلاً {{ user }} 👋</h1>
-    <p class="sub">{{ 'ملخص اليوم لكل البوتات.' if is_owner else 'ملخص شحناتك اليوم.' }}</p>
+    <p class="sub">{{ 'ملخص اليوم لكل البوتات.' if is_owner else 'ما ينتظر قرارك، وعملك اليوم.' }}</p>
   </div>
   <div class="top-actions hide-phone">
     <span class="rate-chip">سعر الدولار <b>{{ settings.syp_rate|num }}</b> ل.س
@@ -123,20 +123,21 @@
 </section>
 
 <section class="card flush row-gap">
-  <div class="card-head"><div><h2>الكاشير</h2><p>الشحن اليدوي المسجّل اليوم</p></div></div>
+  <div class="card-head"><div><h2>الكاشير</h2><p>ما قبله كل كاشير ودفعه وسجّله اليوم</p></div></div>
   <div class="table-wrap">
     <table class="cards">
-      <thead><tr><th>الكاشير</th><th class="n">عمليات اليوم</th><th class="n">مجموع اليوم</th><th class="n">معلّق</th></tr></thead>
+      <thead><tr><th>الكاشير</th><th class="n">قبل شحن</th><th class="n">دفع سحب</th><th class="n">شحن يدوي</th><th class="n">يدوي معلّق</th></tr></thead>
       <tbody>
       {% for c in d.cashiers %}
       <tr>
         <td class="primary" data-label="الكاشير">{{ c.name }}</td>
-        <td class="n" data-label="عمليات اليوم">{{ c.count }}</td>
-        <td class="n" data-label="مجموع اليوم">{{ c.sum|usd }}</td>
-        <td class="n" data-label="معلّق">{% if c.pending %}<span class="pill brand">{{ c.pending }}</span>{% else %}0{% endif %}</td>
+        <td class="n" data-label="قبل شحن">{{ c.approved|usd }}</td>
+        <td class="n" data-label="دفع سحب">{{ c.paid|usd }}</td>
+        <td class="n" data-label="شحن يدوي">{{ c.sum|usd }}{% if c.count %} <span class="meta">{{ c.count }} عملية</span>{% endif %}</td>
+        <td class="n" data-label="يدوي معلّق">{% if c.pending %}<span class="pill brand">{{ c.pending }}</span>{% else %}0{% endif %}</td>
       </tr>
       {% else %}
-      <tr><td colspan="4" data-label=""><div class="empty">لا يوجد كاشير بعد. كل بوت جديد يحصل على كاشير.</div></td></tr>
+      <tr><td colspan="5" data-label=""><div class="empty">لا يوجد كاشير بعد. كل بوت جديد يحصل على كاشير.</div></td></tr>
       {% endfor %}
       </tbody>
     </table>
@@ -144,21 +145,32 @@
 </section>
 
 {% else %}
+{% if counts.support %}<a class="notice info" href="/support"><svg class="icon"><use href="#i-chat"/></svg><span>رسائل دعم بانتظار الرد (<b>{{ counts.support }}</b>)</span></a>{% endif %}
 <div class="kpis" data-tour="home-kpis">
+  <a class="card kpi {{ 'alert' if counts.deposits }}" href="/deposits">
+    <div class="kpi-top">شحن بانتظارك <span class="kpi-ico ok"><svg class="icon"><use href="#i-in"/></svg></span></div>
+    <div class="kpi-value">{{ counts.deposits }}</div>
+    <div class="kpi-foot">طلبات من لاعبي بوتك</div>
+  </a>
+  <a class="card kpi {{ 'alert' if counts.withdraws }}" href="/withdraws">
+    <div class="kpi-top">سحب بانتظارك <span class="kpi-ico info"><svg class="icon"><use href="#i-out"/></svg></span></div>
+    <div class="kpi-value">{{ counts.withdraws }}</div>
+    <div class="kpi-foot">طلبات لم تُدفع بعد</div>
+  </a>
   <div class="card kpi">
-    <div class="kpi-top">شحناتي اليوم <span class="kpi-ico ok"><svg class="icon"><use href="#i-in"/></svg></span></div>
+    <div class="kpi-top">شحن يدوي اليوم <span class="kpi-ico ok"><svg class="icon"><use href="#i-in"/></svg></span></div>
     <div class="kpi-value">{{ cd.today_n }}</div>
     <div class="kpi-foot">≈ {{ money(cd.today_sum) }} USD</div>
   </div>
   <a class="card kpi {{ 'alert' if cd.pending }}" href="/deposits">
     <div class="kpi-top">بانتظار المالك <span class="kpi-ico brand"><svg class="icon"><use href="#i-clock"/></svg></span></div>
     <div class="kpi-value">{{ cd.pending }}</div>
-    <div class="kpi-foot">طلبات لم يقبلها المالك بعد</div>
+    <div class="kpi-foot">شحن يدوي لم يقبله بعد</div>
   </a>
 </div>
 <div class="grid-2">
   <section class="card">
-    <div class="card-head"><div><h2>آخر شحناتي</h2></div><a class="btn sm" data-tour="home-add" href="/deposits"><svg class="icon"><use href="#i-plus"/></svg>تسجيل شحن</a></div>
+    <div class="card-head"><div><h2>آخر شحناتي اليدوية</h2></div><a class="btn sm" data-tour="home-add" href="/deposits"><svg class="icon"><use href="#i-plus"/></svg>تسجيل شحن</a></div>
     {% if cd.recent %}
     <div class="list">
       {% for r in cd.recent %}

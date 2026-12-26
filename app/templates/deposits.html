@@ -4,8 +4,8 @@
 <div class="top">
   <div>
     <p class="kicker">الشحن</p>
-    <h1>{% if is_owner %}طلبات الشحن{% else %}شحناتي{% endif %}</h1>
-    <p class="sub">{{ 'طلبات البوتات والشحن اليدوي من الكاشير.' if is_owner else 'سجّل الشحن اليدوي، والمالك يقبله.' }}</p>
+    <h1>{% if is_owner or my_bots %}طلبات الشحن{% else %}شحناتي{% endif %}</h1>
+    <p class="sub">{{ 'طلبات البوتات والشحن اليدوي من الكاشير.' if is_owner else 'راجع طلبات لاعبيك واقبلها. الشحن اليدوي يقبله المالك.' if my_bots else 'سجّل الشحن اليدوي، والمالك يقبله.' }}</p>
   </div>
 </div>
 
@@ -13,7 +13,8 @@
 {% if request.query_params.get('dup') %}<div class="notice err"><svg class="icon"><use href="#i-alert"/></svg>رقم العملية مستخدم من قبل.</div>{% endif %}
 {% if request.query_params.get('bad') %}<div class="notice err"><svg class="icon"><use href="#i-alert"/></svg>أدخل رقم عملية ومبلغاً أكبر من صفر.</div>{% endif %}
 
-{% if is_owner %}
+{% include "_late.html" %}
+{% if is_owner or my_bots %}
 <div class="toolbar">
   <nav class="tabs" data-tour="dep-tabs" aria-label="فلترة">
     {% for key, label in [('open', 'بانتظار القرار'), ('approved', 'مقبول'), ('rejected', 'مرفوض'), ('all', 'الكل')] %}
@@ -39,7 +40,7 @@
 </section>
 {% endif %}
 
-<section class="card {{ 'row-gap' if is_owner }}">
+<section class="card {{ 'row-gap' if is_owner or my_bots }}">
   <div class="card-head"><div><h2>تسجيل شحن يدوي</h2><p>لشحن تم خارج البوت. رقم العملية لا يمكن استخدامه مرتين.</p></div></div>
   <form method="post" action="/deposits">
     <div class="form-grid">

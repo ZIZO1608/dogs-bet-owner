@@ -52,9 +52,12 @@ config("setup", 8202, *OWNER, TALL, [
     S("ident", "/bots/b1", card("الاسم والتوكن"), callouts=co(name="#m-name", token="#m-token", save="button:has-text('حفظ وإعادة تشغيل')")),
     S("run", "/bots/b1", card("التشغيل والكاشير"), callouts=co(re="button:has-text('إعادة تشغيل البوت')", pw="button:has-text('كلمة مرور جديدة للكاشير')")),
     S("delete", "/bots/b1", ".danger-zone", callouts=co(owed=".danger-zone .notice", name="#m-del", rm=".danger-zone button")),
-    S("new-bot", "/bots/new", "form section.card", [fill("#n-name", "Dogs Bet حمص"), fill("#n-token", "123456789:AAExample-Token-From-BotFather"), {"check": "input[name=generate]"}],
+    S("main-bot", "/bots", "#main-bot", [fill("#m-token", "123456789:AAExample-Token-From-BotFather")], co(token="#m-token", save="#main-bot button:has-text('ربط البوت الرئيسي')")),
+    S("main-ok", None, "#main-bot", [{"click": "#main-bot button:has-text('ربط البوت الرئيسي')"}, {"wait_for": "#main-bot .notice.ok"}], co(ok="#main-bot .pill")),
+    S("new-bot", "/bots/new", "form section.card", [fill("#n-name", "Dogs Bet حمص"), {"check": "input[name=generate]"}],
       co(name="#n-name", token="#n-token", gen="label.check")),
-    S("new-cash", None, ".notice.warn", [{"click": "button:has-text('إنشاء وتشغيل')"}, {"wait_for": ".notice.warn"}, {"eval": "document.querySelector('.notice b.mono').textContent='Xk7-demo-Pw3q'"}]),
+    S("new-wait", None, "section.card", [{"click": "button:has-text('إنشاء وتشغيل')"}, {"wait_for": ".steps"}], co(open="a:has-text('فتح تيليجرام')")),
+    S("new-cash", None, ".notice.warn", [{"eval": "fetch('/demo-created',{method:'POST'})"}, {"wait_for": ".notice.warn"}, {"eval": "document.querySelector('.notice b.mono').textContent='Xk7-demo-Pw3q'"}]),
     *[S(f"chat-{n}", f"/demo-chat/{n}", "#chat", clip_padding=0) for n in ("start", "account", "deposit", "withdraw", "alerts")],
 ])
 PHONE = {"width": 390, "height": 800}
@@ -69,7 +72,10 @@ config("desk", 8203, *OWNER, {"width": 1280, "height": 800}, [
     S("home-desk", "/", callouts=co(nav=".nav", kpi=".kpis", todo=".notice", out=".logout")),
 ], mobile=False, hide_bars=False)
 config("cash", 8204, "cashier_damascus", "demo-cash-1", TALL, [
-    S("c-home", "/", ".kpis", callouts=co(today=".kpis .kpi:nth-child(1)", wait=".kpis .kpi:nth-child(2)")),
+    S("c-home", "/", ".kpis", callouts=co(dep=".kpis .kpi:nth-child(1)", wd=".kpis .kpi:nth-child(2)", today=".kpis .kpi:nth-child(3)", wait=".kpis .kpi:nth-child(4)")),
+    S("c-dep", "/deposits", dep("lina_sy"), callouts=co(credit=f"{dep('lina_sy')} >> td[data-label='سيُضاف']", check=f"{dep('lina_sy')} >> .pill", yes=btn(dep("lina_sy"), "قبول"), no=btn(dep("lina_sy"), "رفض"))),
+    S("c-wd", "/withdraws", W1, callouts=co(net=f"{W1} >> td[data-label='ادفع له']", dest=f"{W1} >> td[data-label='إلى حساب']", paid=btn(W1, "تم الدفع"), no=btn(W1, "رفض وإرجاع"))),
+    S("c-support", "/support", "main .card .msg:first-of-type", [fill(".msg-form input", "تم التحقق، سيصلك الرصيد خلال دقائق.")], co(reply=".msg-form input", send=".msg-form button")),
     S("c-form", "/deposits", card("تسجيل شحن يدوي"), [fill("#f-player", "hassan_m"), fill("#f-amount", "75"), fill("#f-tx", "55204810"), fill("#f-note", "دفع في المكتب")],
       co(player="#f-player", amount="#f-amount", cur="#f-cur", tx="#f-tx", save="form button:has-text('تسجيل الشحن')")),
     S("c-list", "/deposits", card("سجل شحناتي")),

@@ -21,6 +21,7 @@
 {% if st.startswith('error') %}<div class="notice err" role="alert"><svg class="icon"><use href="#i-alert"/></svg><div>البوت متوقف. تأكد من التوكن ثم أعد التشغيل.<br><bdi dir="ltr">{{ st }}</bdi></div></div>{% endif %}
 {% if request.query_params.get('replied') %}<div class="notice ok"><svg class="icon"><use href="#i-check"/></svg>وصل الرد إلى اللاعب.</div>{% endif %}
 {% if request.query_params.get('reply_err') %}<div class="notice err" role="alert"><svg class="icon"><use href="#i-alert"/></svg>لم يصل الرد. تأكد أن البوت يعمل وأن اللاعب لم يحظره.</div>{% endif %}
+{% include "_late.html" %}
 {% if request.query_params.get('created') %}<div class="notice ok"><svg class="icon"><use href="#i-check"/></svg><div>تم إنشاء البوت.{% if not new_cashier %} كلمة مرور الكاشير لا تظهر مرة ثانية. إذا لم تنسخها، أنشئ كلمة جديدة من قسم «التشغيل والكاشير» في الأسفل.{% endif %}</div></div>{% endif %}
 {% if new_cashier %}
 <div class="notice warn"><svg class="icon"><use href="#i-alert"/></svg>
@@ -124,22 +125,7 @@
 
 <section class="card row-gap" id="support">
   <div class="card-head" data-tour="bot-support"><div><h2>رسائل الدعم</h2><p>ما أرسله اللاعبون من زر «الدعم». الرد يصل للاعب داخل البوت.</p></div></div>
-  {% for m in (bot.support or [])[:30] %}
-  <article class="msg">
-    <div class="msg-head"><b><bdi>{{ m.player }}</bdi></b><span>{{ m.time|when }}</span></div>
-    <p dir="auto">{{ m.text }}</p>
-    {% if m.reply %}
-    <p class="msg-reply" dir="auto"><b>ردّك:</b> {{ m.reply }}</p>
-    {% elif m.id %}
-    <form class="msg-form" data-tour="bot-reply" method="post" action="/bots/{{ bot.id }}/support/{{ m.id }}/reply">
-      <input name="text" required maxlength="2000" placeholder="اكتب الرد…" aria-label="الرد على {{ m.player }}" enterkeyhint="send" autocomplete="off">
-      <button type="submit">إرسال</button>
-    </form>
-    {% endif %}
-  </article>
-  {% else %}
-  <div class="empty"><svg class="icon"><use href="#i-chat"/></svg><div>لا توجد رسائل دعم.</div></div>
-  {% endfor %}
+  {% include "_support_list.html" %}
 </section>
 
 <form method="post" action="/bots/{{ bot.id }}/settings" class="row-gap">
