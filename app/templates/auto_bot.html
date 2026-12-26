@@ -10,14 +10,14 @@
 </div>
 <section class="card" style="max-width:640px">
   {% if step in ('wait', 'opened') %}
-  <ol class="steps">
+  <ol class="steps" data-tour="auto-steps">
     <li>افتح تيليجرام من <b>حساب صاحب العمل</b>. الحساب الذي يوافق يصبح مالك البوت.</li>
     <li>اضغط <b>Start</b>، ثم زر <b>«إنشاء البوت»</b> أسفل المحادثة.</li>
     <li>راجع الاسم ووافق. يمكنك تغيير المعرّف إذا كان محجوزاً.</li>
   </ol>
-  <div class="notice info" role="status"><svg class="icon"><use href="#i-clock"/></svg>{{ 'بانتظار أن تفتح تيليجرام.' if step == 'wait' else 'فتحت الرابط. اضغط الآن «إنشاء البوت» في تيليجرام.' }}</div>
+  <div class="notice info" data-tour="auto-wait" role="status"><svg class="icon"><use href="#i-clock"/></svg>{{ 'بانتظار أن تفتح تيليجرام.' if step == 'wait' else 'فتحت الرابط. اضغط الآن «إنشاء البوت» في تيليجرام.' }}</div>
   <div class="form-foot">
-    <a class="btn" href="{{ link }}" target="_blank" rel="noopener noreferrer">فتح تيليجرام</a>
+    <a class="btn" data-tour="auto-open" href="{{ link }}" target="_blank" rel="noopener noreferrer">فتح تيليجرام</a>
   </div>
   <p class="hint">الرابط لك وحدك وصالح لساعة. لا ترسله لأحد.</p>
   <form method="post" action="/bots/auto/{{ code }}/cancel" class="row-gap"><button type="submit" class="ghost">إلغاء</button></form>

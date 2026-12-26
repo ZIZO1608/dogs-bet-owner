@@ -4,8 +4,8 @@
 <div class="top">
   <div>
     <p class="kicker">الشحن</p>
-    <h1>{% if is_owner or my_bots %}طلبات الشحن{% else %}شحناتي{% endif %}</h1>
-    <p class="sub">{{ 'طلبات البوتات والشحن اليدوي من الكاشير.' if is_owner else 'راجع طلبات لاعبيك واقبلها. الشحن اليدوي يقبله المالك.' if my_bots else 'سجّل الشحن اليدوي، والمالك يقبله.' }}</p>
+    <h1>{% if is_manager or my_bots %}طلبات الشحن{% else %}شحناتي{% endif %}</h1>
+    <p class="sub">{{ 'طلبات البوتات والشحن اليدوي من الكاشير.' if is_manager else 'راجع طلبات لاعبيك واقبلها. الشحن اليدوي يقبله المالك.' if my_bots else 'سجّل الشحن اليدوي، والمالك يقبله.' }}</p>
   </div>
 </div>
 
@@ -14,7 +14,7 @@
 {% if request.query_params.get('bad') %}<div class="notice err"><svg class="icon"><use href="#i-alert"/></svg>أدخل رقم عملية ومبلغاً أكبر من صفر.</div>{% endif %}
 
 {% include "_late.html" %}
-{% if is_owner or my_bots %}
+{% if is_manager or my_bots %}
 <div class="toolbar">
   <nav class="tabs" data-tour="dep-tabs" aria-label="فلترة">
     {% for key, label in [('open', 'بانتظار القرار'), ('approved', 'مقبول'), ('rejected', 'مرفوض'), ('all', 'الكل')] %}
@@ -40,7 +40,8 @@
 </section>
 {% endif %}
 
-<section class="card {{ 'row-gap' if is_owner or my_bots }}">
+{% if can.requests %}
+<section class="card {{ 'row-gap' if is_manager or my_bots }}">
   <div class="card-head"><div><h2>تسجيل شحن يدوي</h2><p>لشحن تم خارج البوت. رقم العملية لا يمكن استخدامه مرتين.</p></div></div>
   <form method="post" action="/deposits">
     <div class="form-grid">
@@ -59,23 +60,24 @@
     <div class="form-foot row-gap"><button type="submit" data-tour="man-save"><svg class="icon"><use href="#i-plus"/></svg>تسجيل الشحن</button></div>
   </form>
 </section>
+{% endif %}
 
 <section class="card flush row-gap">
-  <div class="card-head" data-tour="man-list"><div><h2>{{ 'الشحن اليدوي' if is_owner else 'سجل شحناتي' }}</h2></div></div>
+  <div class="card-head" data-tour="man-list"><div><h2>{{ 'الشحن اليدوي' if is_manager else 'سجل شحناتي' }}</h2></div></div>
   <div class="table-wrap">
     <table class="cards">
-      <thead><tr><th>اللاعب</th>{% if is_owner %}<th>الكاشير</th>{% endif %}<th class="n">المبلغ</th><th>رقم العملية</th><th>الوقت</th><th>الحالة</th><th></th></tr></thead>
+      <thead><tr><th>اللاعب</th>{% if is_manager %}<th>الكاشير</th>{% endif %}<th class="n">المبلغ</th><th>رقم العملية</th><th>الوقت</th><th>الحالة</th><th></th></tr></thead>
       <tbody>
       {% for d in deposits %}
       <tr>
         <td class="primary" data-label="اللاعب"><bdi>{{ d.player }}</bdi>{% if d.note %}<span class="meta">{{ d.note }}</span>{% endif %}</td>
-        {% if is_owner %}<td data-label="الكاشير">{{ d.cashier }}</td>{% endif %}
+        {% if is_manager %}<td data-label="الكاشير">{{ d.cashier }}</td>{% endif %}
         <td class="n" data-label="المبلغ"><b><bdi dir="ltr">{{ d.amount|num }} {{ d.currency }}</bdi></b></td>
         <td data-label="رقم العملية"><span class="mono">{{ d.tx_id }}</span></td>
         <td data-label="الوقت">{{ d.time|when }}</td>
-        <td data-label="الحالة"><span class="pill {{ 'ok' if d.status == 'approved' else 'bad' if d.status == 'rejected' else 'warn' }}">{{ {'approved': 'مقبول', 'rejected': 'مرفوض'}.get(d.status, 'معلّق') }}</span></td>
+        <td data-label="الحالة"><span class="pill {{ 'ok' if d.status == 'approved' else 'bad' if d.status == 'rejected' else 'warn' }}">{{ {'approved': 'مقبول', 'rejected': 'مرفوض'}.get(d.status, 'معلّق') }}</span>{% if is_manager and d.by %}<span class="meta">بواسطة <bdi>{{ d.by }}</bdi></span>{% endif %}</td>
         <td class="acts" data-label="">
-          {% if is_owner and d.status == 'pending' %}
+          {% if is_manager and can.requests and d.status == 'pending' and (is_owner or d.cashier != user) %}
           <div class="actions">
             <form method="post" action="/deposits/{{ d.id }}/approve"><button type="submit" class="ok sm">قبول</button></form>
             <form method="post" action="/deposits/{{ d.id }}/reject"><button type="submit" class="danger sm" data-confirm="رفض شحن {{ d.player }}؟ لا يمكن التراجع.">رفض</button></form>

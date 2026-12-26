@@ -5,6 +5,10 @@ Web panel for the owner and cashiers.
 ## Roles
 
 - **Owner** — bots, users, ShamCash secrets, dollar rate side, limits and withdraw fee.
+- **Sub-owner** — made by the owner on `/team`. Sees the work of every bot, and changes only what the owner ticked:
+  requests (deposits, withdrawals, support), coupons, prices and limits, players' balances. No ticks = view only.
+  Never creates, opens or deletes a bot, and never sees tokens, ShamCash secrets, the platform login or `/team`.
+  Changes to the ticks apply at once. Only a password hash is stored (`/app/data/sub_owners.json`).
 - **Cashier** — works only on the bot they are the cashier of: approves or rejects its deposits, pays or rejects its
   withdrawals, answers its support messages and looks up its players. Also records manual deposits, which the owner approves.
   Cannot change balances, stop players, settle unclear platform transfers, or see tokens, ShamCash secrets, prices and other bots.
@@ -93,8 +97,8 @@ made-up data (`demo.py`); `build.sh` captures them again and builds the PDF with
 
 ## Guided tour
 
-The "شرح اللوحة" button explains the panel step by step, with text and voice. Text: `app/templates/_tours.html`, one set for the
-owner and one for the cashier. Steps point at elements marked `data-tour="name"`. After changing a page, run `user-guide/check-tour.sh`.
+The "شرح اللوحة" button explains the panel step by step, with text and voice. Text: `app/templates/_tours.html`, chosen per
+account: people who may change a page get a "do it" tour, sub-owners who may only look get a "read it" one (`view-...`). Steps point at elements marked `data-tour="name"`. After changing a page, run `user-guide/check-tour.sh`.
 
 ## Tests
 

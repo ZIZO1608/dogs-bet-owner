@@ -18,7 +18,7 @@
     {% if d.bonus %}<span class="meta">+ بونص كوبون {{ d.bonus|usd }}</span>{% endif %}
   </td>
   <td class="acts" data-label="">
-    {% if d.status in ('pending', 'verified', 'mismatch') %}
+    {% if can.requests and d.status in ('pending', 'verified', 'mismatch') %}
     <div class="actions" data-tour="dep-decide">
       <form method="post" action="/bots/{{ bot.id }}/deposits/{{ d.id }}/approve">
         <input type="hidden" name="next" value="{{ here }}">

@@ -41,7 +41,7 @@
           <span class="pill {{ 'ok' if w.status == 'paid' else 'bad' if w.status == 'rejected' else 'warn' }}">{{ {'paid': 'مدفوع', 'rejected': 'مرفوض + مُعاد'}.get(w.status, 'معلّق') }}</span>
         </td>
         <td class="acts" data-label="">
-          {% if w.status == 'pending' %}
+          {% if w.status == 'pending' and can.requests %}
           <div class="actions" data-tour="wd-decide">
             <form method="post" action="/bots/{{ item.bot.id }}/withdraws/{{ w.id }}/paid">
               <input type="hidden" name="next" value="{{ here }}">

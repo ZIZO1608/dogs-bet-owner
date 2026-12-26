@@ -206,7 +206,7 @@
       <tr>
         <td class="primary" data-label="اللاعب"><bdi>{{ a.player }}</bdi></td>
         <td class="n" data-label="المبلغ"><b class="{{ 'ok' if a.amount > 0 else 'err' }}">{{ a.amount|usd }}</b></td>
-        <td data-label="السبب"><bdi>{{ a.reason }}</bdi></td>
+        <td data-label="السبب"><bdi>{{ a.reason }}</bdi>{% if a.by %}<span class="meta">بواسطة <bdi>{{ a.by }}</bdi></span>{% endif %}</td>
         <td data-label="الوقت">{{ a.time|when }}</td>
       </tr>
       {% else %}

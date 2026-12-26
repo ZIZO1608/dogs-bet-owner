@@ -59,7 +59,7 @@ def test_approves_and_pays_for_the_own_bot(two_bots):
     saved = runner.load_bots()["b1"]
     assert saved["withdraws"][0]["by"] == "ali" and saved["bot_deposits"][0]["by"] == "ali"
     home = _client().get("/").text  # the owner sees what the cashier did today
-    row = home[home.index('data-label="الكاشير">ali'):].split("</tr>")[0]
+    row = home[home.index('data-label="الاسم">ali'):].split("</tr>")[0]
     assert "40.00$" in row and "27.00$" in row
     assert "ali" in _client().get("/withdraws?status=paid").text.split("<tbody>")[1]
 

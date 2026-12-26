@@ -1,6 +1,6 @@
 """Demo panel for the guide's screenshots: made-up data, no Telegram, no ShamCash, no platform.
 
-    python user-guide/demo.py 8201      (owner / demo-owner-1, cashier_damascus / demo-cash-1)
+    python user-guide/demo.py 8201      (owner / demo-owner-1, cashier_damascus / demo-cash-1, sub-owners sami, rana, viewer / demo-sub-1)
 
 Data goes to a new temporary folder. Never point it at real data.
 /demo-chat/<name> shows the bot's real answers (app/texts.py) drawn as a chat.
@@ -111,6 +111,12 @@ async def demo_created():
 main.fetch_market_rate = lambda: RATE
 for name in ("cashier_damascus", "cashier_aleppo"):
     main.CASHIERS[name] = {"password_hash": main.hash_password("demo-cash-1"), "name": name}
+
+for name, can in (("sami", ["coupons"]), ("rana", list(main.PERMISSIONS)), ("viewer", [])):  # sub-owners
+    main.SUBS[name] = {"password_hash": main.hash_password("demo-sub-1"), "can": can, "created": T(90)}
+
+if os.getenv("DEMO_EMPTY"):  # a panel on its first day, for check-tour.sh
+    main.BOTS.clear(); runner.save_bots(main.BOTS); runner.save_deposits([]); runner.save_offers([])
 
 SCRIPTS = {
     "start": ["/start"],

@@ -45,6 +45,8 @@ config("setup", 8202, *OWNER, TALL, [
       co(code="#o-code", kind="#o-kind", val="#o-val", max="#o-max", add="form button:has-text('إضافة')")),
     S("offer-row", "/offers", row("WELCOME10"), callouts=co(used="td[data-label='الاستخدام']", off="button:has-text('إيقاف')", rm="button:has-text('حذف')")),
     S("sham", "/settings", "section.card:has(#s-api)", callouts=co(api="#s-api", s1="#s-1", save="section.card:has(#s-api) >> button")),
+    S("team-new", "/team", "#new-sub", [fill("#t-name", "sami"), {"click": "#new-sub [value=coupons]"}], co(name="#t-name", can="#new-sub [value=coupons]", add="#new-sub button")),
+    S("team-edit", "/team", ".sub-card >> nth=0", callouts=co(save=".sub-card >> nth=0 >> button >> nth=0", new=".sub-card >> nth=0 >> button >> nth=1", rm=".sub-card >> nth=0 >> button >> nth=2")),
     S("alerts-set", "/settings", "#owner", [fill("#s-owner", "123456789")], co(id="#s-owner", save="#owner button")),
     S("agent", "/bots/b1", "#agent", callouts=co(url="#b-url", user="#b-au", pw="#b-ap", link="#agent label:has(input[type=checkbox])", test="button:has-text('اختبار الاتصال المحفوظ')")),
     S("bot-limits", "/bots/b1", card("الحدود والرسوم لهذا البوت")),

@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}نواب المالك{% endblock %}
+{% macro ticks(has) %}
+{% for key, (label, hint) in permissions.items() %}
+<label class="check"><input type="checkbox" name="can" value="{{ key }}" {{ 'checked' if key in has }}><span><b>{{ label }}</b><span class="meta">{{ hint }}</span></span></label>
+{% endfor %}
+{% endmacro %}
+{% block body %}
+{% set q = request.query_params %}
+<div class="top">
+  <div>
+    <p class="kicker">للمالك فقط</p>
+    <h1>نواب المالك</h1>
+    <p class="sub">النائب يشاهد عمل كل البوتات، ويغيّر فقط ما تسمح به. لا يستطيع إنشاء بوت أو حذفه، ولا يرى التوكن أو ShamCash أو هذه الصفحة.</p>
+  </div>
+</div>
+{% if q.get('saved') %}<div class="notice ok"><svg class="icon"><use href="#i-check"/></svg>تم الحفظ، وبدأ العمل به الآن.</div>{% endif %}
+{% if q.get('deleted') %}<div class="notice ok"><svg class="icon"><use href="#i-check"/></svg>تم حذف الحساب وتسجيل خروجه.</div>{% endif %}
+{% if q.get('err') == 'taken' %}<div class="notice err" role="alert"><svg class="icon"><use href="#i-alert"/></svg>هذا الاسم مستخدم. اختر اسماً آخر.</div>
+{% elif q.get('err') %}<div class="notice err" role="alert"><svg class="icon"><use href="#i-alert"/></svg>الاسم من 3 إلى 32 حرفاً إنجليزياً أو رقماً بدون مسافات، ولا يبدأ بـ cashier.</div>{% endif %}
+{% if new_sub %}
+<div class="notice warn"><svg class="icon"><use href="#i-alert"/></svg>
+  <div>حساب النائب: <b><bdi>{{ new_sub.user }}</bdi></b> / <b class="mono">{{ new_sub.password }}</b><br>انسخ كلمة المرور الآن — لن تظهر مرة أخرى.</div>
+</div>
+{% endif %}
+
+<section class="card" id="new-sub">
+  <div class="card-head"><div><h2>نائب جديد</h2><p>بدون أي علامة: مشاهدة فقط.</p></div></div>
+  <form method="post" action="/team">
+    <div class="field" data-tour="tm-name"><label for="t-name">اسم الدخول</label><input id="t-name" name="username" required minlength="3" maxlength="32" pattern="[A-Za-z0-9_.\-]+" title="أحرف إنجليزية وأرقام بدون مسافات" autocomplete="off" autocapitalize="none" spellcheck="false" dir="ltr" placeholder="sami"></div>
+    <div class="checks" data-tour="tm-can">{{ ticks([]) }}</div>
+    <div class="form-foot row-gap"><button type="submit" data-tour="tm-add"><svg class="icon"><use href="#i-plus"/></svg>إنشاء الحساب</button></div>
+  </form>
+</section>
+
+{% for name, sub in subs.items() %}
+<section class="card row-gap sub-card">
+  <div class="card-head"><div><h2><bdi>{{ name }}</bdi></h2><p>أُنشئ {{ sub.created|when }}</p></div><span class="pill {{ 'info' if sub.can }}">{{ 'يستطيع التعديل' if sub.can else 'مشاهدة فقط' }}</span></div>
+  <form method="post" action="/team/{{ name }}/save">
+    <div class="checks">{{ ticks(sub.can) }}</div>
+    <div class="form-foot row-gap" data-tour="tm-manage">
+      <button type="submit">حفظ الصلاحيات</button>
+      <button type="submit" class="ghost" formaction="/team/{{ name }}/reset" data-confirm="إنشاء كلمة مرور جديدة لـ {{ name }}؟ القديمة لن تعمل بعد الآن.">كلمة مرور جديدة</button>
+      <button type="submit" class="danger" formaction="/team/{{ name }}/delete" data-confirm="حذف حساب {{ name }}؟ يُسجَّل خروجه فوراً.">حذف</button>
+    </div>
+  </form>
+</section>
+{% endfor %}
+{% endblock %}

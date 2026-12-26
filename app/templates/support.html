@@ -5,17 +5,17 @@
   <div>
     <p class="kicker">الدعم</p>
     <h1>رسائل الدعم</h1>
-    <p class="sub">ما أرسله لاعبوك من زر «الدعم». ردك يصل للاعب داخل البوت، ولكل رسالة رد واحد.</p>
+    <p class="sub">ما أرسله {{ 'اللاعبون' if is_manager else 'لاعبوك' }} من زر «الدعم». ردك يصل للاعب داخل البوت، ولكل رسالة رد واحد.</p>
   </div>
 </div>
 {% if request.query_params.get('replied') %}<div class="notice ok"><svg class="icon"><use href="#i-check"/></svg>وصل الرد إلى اللاعب.</div>{% endif %}
 {% if request.query_params.get('reply_err') %}<div class="notice err" role="alert"><svg class="icon"><use href="#i-alert"/></svg>لم يصل الرد. قد يكون البوت متوقفاً أو أن اللاعب حظره.</div>{% endif %}
 {% for bot in bots %}
 <section class="card {{ 'row-gap' if not loop.first }}" id="{{ 'support' if loop.first }}">
-  <div class="card-head" data-tour="sup-list"><div><h2>{{ bot.name }}</h2></div></div>
+  <div class="card-head" {% if loop.first %}data-tour="sup-list"{% endif %}><div><h2>{{ bot.name }}</h2></div></div>
   {% include "_support_list.html" %}
 </section>
 {% else %}
-<section class="card"><div class="empty">لا يوجد بوت مرتبط بحسابك.</div></section>
+<section class="card" data-tour="sup-list"><div class="empty">{{ 'لا توجد بوتات بعد.' if is_manager else 'لا يوجد بوت مرتبط بحسابك.' }}</div></section>
 {% endfor %}
 {% endblock %}

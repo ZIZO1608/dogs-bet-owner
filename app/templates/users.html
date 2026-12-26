@@ -19,7 +19,7 @@
     <input type="search" enterkeyhint="search" autocapitalize="none" name="q" value="{{ q }}" placeholder="ابحث بالاسم أو المعرّف أو Telegram ID" aria-label="بحث">
   </div>
   {% if bots|length > 1 %}
-  <select name="bot" aria-label="البوت" onchange="this.form.submit()">
+  <select name="bot" data-tour="pl-bot" aria-label="البوت" onchange="this.form.submit()">
     <option value="">كل البوتات</option>
     {% for b in bots %}<option value="{{ b.id }}" {{ 'selected' if b.id == bot_filter }}>{{ b.name }}</option>{% endfor %}
   </select>
@@ -40,12 +40,12 @@
           <span class="meta"><bdi dir="ltr">@{{ p.username }}</bdi> · <span class="mono">{{ item.key }}</span></span>
         </td>
         <td data-label="البوت">{{ item.bot.name }}</td>
-        <td class="n" data-label="الرصيد"><b>{{ (p.balance or 0)|usd }}</b></td>
+        <td class="n" data-label="الرصيد" data-tour="pl-balance"><b>{{ (p.balance or 0)|usd }}</b></td>
         <td class="n" data-label="مجموع الشحن">{{ (item.deposited)|usd }} <span class="meta">{{ item.deposits }} عملية</span></td>
         <td class="n" data-label="الحسابات">{{ (p.accounts or [])|length }}</td>
         <td data-label="الحالة">{% if p.banned %}<span class="pill bad">موقوف</span>{% else %}<span class="pill ok">نشط</span>{% endif %}</td>
         <td class="acts" data-label="">
-          {% if is_owner %}
+          {% if can.players %}
           <div class="actions">
             <details class="inline">
               <summary class="btn ghost sm" data-tour="pl-adjust">± تعديل الرصيد</summary>
