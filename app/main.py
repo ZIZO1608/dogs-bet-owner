@@ -43,6 +43,7 @@ from app.runner import (
     load_offers,
     notify,
     now_local,
+    notify_owner,
     refund_transfer,
     run_transfer,
     save_bots,
@@ -291,10 +292,13 @@ def role_of(user: str | None) -> str | None:
 
 
 def can(user: str | None, permission: str) -> bool:
-    """May this person change it? A cashier decides requests only, and only for their own bot (see require_bot)."""
+    """May this person change it? A cashier works on their own bots only (see require_bot): requests always, and
+    coupons when the owner allows it."""
     role = role_of(user)
     if role == "sub":
         return permission in SUBS[user].get("can", [])
+    if role == "cashier" and permission == "coupons":  # without a bot the coupon would have nowhere to work
+        return "coupons" in CASHIERS[user].get("can", []) and bool(bots_of(user))
     return role == "owner" or (role == "cashier" and permission == "requests")
 
 
@@ -723,7 +727,7 @@ async def add_bot(fields: dict, token: str) -> None:
     bot_id, user = fields["id"], fields["cashier_user"]
     if user in SUBS or user in CASHIERS and CASHIERS[user].get("password_hash") != fields["password_hash"]:  # taken while Telegram was creating the bot: never replace someone's password
         user = fields["cashier_user"] = f"{user}_{bot_id[:4]}"
-    CASHIERS[user] = {"password_hash": fields["password_hash"], "name": fields["name"]}
+    CASHIERS[user] = {**CASHIERS.get(user, {}), "password_hash": fields["password_hash"], "name": fields["name"]}
     _write_json(CASHIERS_FILE, CASHIERS)
     BOTS[bot_id] = {
         "id": bot_id,
@@ -876,6 +880,7 @@ async def bot_page(request: Request, bot_id: str):
     new_cashier = request.session.pop("new_cashier", None)
     owed = sum(float(p.get("balance") or 0) for p in (info.get("players") or {}).values())
     return page(request, "bot.html", "bots", bot=info, new_cashier=new_cashier, settings=SETTINGS,
+                cashier_can=CASHIERS[info["cashier_user"]].get("can", []) if info.get("cashier_user") in CASHIERS else None,
                 agent_test=request.session.pop("agent_test", None), agent_ready=agent.configured(info), owed=round(owed, 2))
 
 
@@ -897,6 +902,7 @@ async def save_bot_settings(
     max_withdraw: float = Form(133000),
     withdraw_fee: float = Form(15),
     auto_transfer: str = Form(""),
+    then: str = Form(""),
 ):
     if not require_owner(request):
         return RedirectResponse("/")
@@ -909,7 +915,7 @@ async def save_bot_settings(
         "shamcash_secret1": shamcash_secret1.strip(),
         "shamcash_secret2": shamcash_secret2.strip(),
         "shamcash_secret3": shamcash_secret3.strip(),
-        "agent_base_url": agent_base_url.strip().rstrip("/"),
+        "agent_base_url": agent.clean_url(agent_base_url),
         "agent_username": agent_username.strip(),
         "auto_transfer": bool(auto_transfer),
         "syp_rate": SETTINGS["syp_rate"],
@@ -927,6 +933,9 @@ async def save_bot_settings(
     if agent_password.strip():
         info["agent_password"] = agent_password.strip()
     save_bots(BOTS)
+    if then == "test":  # one button saves and tests, so what was just typed is what gets tested
+        request.session["agent_test"] = await _test_agent(info)
+        return RedirectResponse(f"/bots/{bot_id}?saved=1#agent", status_code=303)
     return RedirectResponse(f"/bots/{bot_id}?saved=1", status_code=303)
 
 
@@ -979,6 +988,19 @@ async def reset_cashier(request: Request, bot_id: str):
     save_bots(BOTS)
     request.session["new_cashier"] = {"user": user, "password": password}  # shown once
     return RedirectResponse(f"/bots/{bot_id}", status_code=303)
+
+
+@app.post("/bots/{bot_id}/cashier/can")
+async def save_cashier_can(request: Request, bot_id: str, coupons: str = Form("")):
+    if not require_owner(request):
+        return RedirectResponse("/")
+    info = BOTS.get(bot_id)
+    if not info:
+        return RedirectResponse("/bots")
+    if info.get("cashier_user") in CASHIERS:
+        CASHIERS[info["cashier_user"]]["can"] = ["coupons"] if coupons else []
+        _write_json(CASHIERS_FILE, CASHIERS)
+    return RedirectResponse(f"/bots/{bot_id}?saved=1#manage", status_code=303)
 
 
 @app.post("/bots/{bot_id}/delete")
@@ -1053,6 +1075,18 @@ async def decide_transfer(request: Request, bot_id: str, transfer_id: str, actio
     return RedirectResponse(f"{back}#transfers", status_code=303)
 
 
+async def _test_agent(info: dict) -> dict:
+    missing = [label for key, label in (("agent_base_url", "Base URL"), ("agent_username", "Agent username"),
+                                        ("agent_password", "Agent password")) if not info.get(key)]
+    try:
+        if missing:
+            raise agent.Refused(f"املأ هذه الخانات أولاً: {'، '.join(missing)}")
+        money = await asyncio.to_thread(agent.test_connection, info)
+        return {"ok": True, "text": f"الاتصال يعمل. المتاح عند الوكيل: {money}"}
+    except Exception as exc:
+        return {"ok": False, "text": f"فشل الاتصال: {exc}"[:300]}
+
+
 @app.post("/bots/{bot_id}/agent/test")
 async def test_agent(request: Request, bot_id: str):
     if not require_owner(request):
@@ -1060,14 +1094,7 @@ async def test_agent(request: Request, bot_id: str):
     info = BOTS.get(bot_id)
     if not info:
         return RedirectResponse("/bots")
-    try:
-        if not agent.configured(info):
-            raise agent.Refused("بيانات Agent API ناقصة. احفظها أولاً")
-        money = await asyncio.to_thread(agent.test_connection, info)
-        result = {"ok": True, "text": f"الاتصال يعمل. المتاح عند الوكيل: {money}"}
-    except Exception as exc:
-        result = {"ok": False, "text": f"فشل الاتصال: {exc}"[:300]}
-    request.session["agent_test"] = result
+    request.session["agent_test"] = await _test_agent(info)
     return RedirectResponse(f"/bots/{bot_id}#agent", status_code=303)
 
 
@@ -1200,11 +1227,26 @@ async def support_page(request: Request):
     return page(request, "support.html", "support", bots=bots_of(user))
 
 
+def require_coupons(request: Request):
+    """Whoever may change coupons, cashiers the owner allowed included. They must check _own_offer too."""
+    user = require_login(request)
+    return user if user and can(user, "coupons") else None
+
+
+def _own_offer(user: str, offer: dict) -> bool:
+    """A cashier only touches coupons that work in their own bots and nowhere else."""
+    if role_of(user) != "cashier":
+        return True
+    return bool(offer.get("bots")) and set(offer["bots"]) <= {bot["id"] for bot in bots_of(user)}
+
+
 @app.get("/offers", response_class=HTMLResponse)
 async def offers_page(request: Request):
-    if not require_manager(request):
+    user = require_manager(request) or require_coupons(request)
+    if not user:
         return RedirectResponse("/")
-    return page(request, "offers.html", "offers", offers=load_offers())
+    offers = [o for o in load_offers() if role_of(user) != "cashier" or _own_offer(user, o)]
+    return page(request, "offers.html", "offers", offers=offers, bot_names={b["id"]: b["name"] for b in BOTS.values()})
 
 
 @app.post("/offers")
@@ -1217,7 +1259,7 @@ async def create_offer(
     max_uses: int = Form(100),
     note: str = Form(""),
 ):
-    user = require_can(request, "coupons")
+    user = require_coupons(request)
     if not user:
         return RedirectResponse("/")
     offers = load_offers()
@@ -1241,29 +1283,39 @@ async def create_offer(
         "created_by": user,
         "created": now_local().strftime("%Y-%m-%d %H:%M"),
     })
+    mine = bots_of(user) if role_of(user) == "cashier" else []
+    if mine:  # no "bots" = works in every bot
+        offers[0]["bots"] = [bot["id"] for bot in mine]
     save_offers(offers)
+    if mine:
+        await notify_owner(mine[0]["id"], texts.owner_coupon(user, "، ".join(b["name"] for b in mine), offers[0]))
     return RedirectResponse("/offers?saved=1", status_code=303)
 
 
 @app.post("/offers/{offer_id}/toggle")
 async def toggle_offer(request: Request, offer_id: str):
-    user = require_can(request, "coupons")
+    user = require_coupons(request)
     if not user:
         return RedirectResponse("/")
     offers = load_offers()
     for offer in offers:
-        if offer["id"] == offer_id:
-            offer["active"] = not offer.get("active", True)
+        if offer["id"] != offer_id or not _own_offer(user, offer):
+            continue
+        if offer.get("active", True):
+            offer.update(active=False, stopped_by=user)
+        elif role_of(user) != "cashier" or offer.get("stopped_by") == user:  # what the owner stopped stays stopped
+            offer["active"] = True
+            offer.pop("stopped_by", None)
     save_offers(offers)
     return RedirectResponse("/offers", status_code=303)
 
 
 @app.post("/offers/{offer_id}/delete")
 async def delete_offer(request: Request, offer_id: str):
-    user = require_can(request, "coupons")
+    user = require_coupons(request)
     if not user:
         return RedirectResponse("/")
-    save_offers([o for o in load_offers() if o["id"] != offer_id])
+    save_offers([o for o in load_offers() if o["id"] != offer_id or not _own_offer(user, o)])
     return RedirectResponse("/offers", status_code=303)
 
 

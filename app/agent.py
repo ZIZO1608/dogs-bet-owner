@@ -10,6 +10,7 @@ import logging
 import math
 import threading
 import urllib.error
+import urllib.parse
 import urllib.request
 
 log = logging.getLogger("dogs.agent")
@@ -34,6 +35,20 @@ class NotEnough(Refused):
 
 class Unclear(Exception):
     """The money may or may not have moved."""
+
+
+def clean_url(text: str) -> str:
+    """What people paste -> https://host. "Agents.site.com", or an address copied from the browser, works too."""
+    text = text.strip()
+    if not text:
+        return ""
+    if "://" not in text:
+        text = "https://" + text
+    try:
+        parts = urllib.parse.urlsplit(text)
+    except ValueError:
+        return text
+    return f"{parts.scheme.lower()}://{parts.netloc.lower()}"
 
 
 def configured(info: dict) -> bool:
@@ -188,4 +203,4 @@ def test_connection(info: dict) -> str:
             example = "" if code == "USD" else f". الآن 10$ = {money(to_site(info, 10)['site_amount'], code)}"
             return f"{row.get('availability') or row.get('availableWallet') or '0'} {code}{example}"
     found = "، ".join(str(row.get("currencyCode")) for row in wallets) or "لا شيء"
-    raise Refused(f"لا توجد محفظة {code} عند الوكيل. الموجود: {found}. صحّح عملة حساب الوكيل واحفظ")
+    raise Refused(f"بيانات الدخول صحيحة، لكن محفظة الوكيل ليست {code}. الموجود: {found}. غيّر «عملة حساب الوكيل» ثم اختبر مرة أخرى")

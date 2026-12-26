@@ -170,7 +170,7 @@
         <span>ربط الشحن والسحب بحسابات اللاعبين على المنصة</span></label>
       {% if bot.auto_transfer and not agent_ready %}<p class="err">لن يعمل حتى تكتمل بيانات Agent API.</p>{% endif %}
       <p class="hint">بعد قبولك يصل الشحن إلى حساب اللاعب على المنصة، وعند السحب يخرج المبلغ منه قبل أن يصلك الطلب.</p>
-      <button type="submit" class="ghost sm" data-tour="bot-test" form="agent-test">اختبار الاتصال المحفوظ</button>
+      <button type="submit" class="ghost sm" data-tour="bot-test" name="then" value="test">حفظ واختبار الاتصال</button>
     </section>
   </div>
   <section class="card row-gap">
@@ -186,7 +186,6 @@
   <div class="form-foot row-gap"><button type="submit" data-tour="bot-save">حفظ الإعدادات</button></div>
 </form>
 
-<form method="post" id="agent-test" action="/bots/{{ bot.id }}/agent/test"></form>
 
 <section class="card row-gap">
   <div class="card-head" data-tour="bot-logo"><div><h2>اللوجو</h2><p>يصبح صورة البوت في تيليجرام ويظهر في رسالة الترحيب.</p></div></div>
@@ -248,6 +247,13 @@
   <section class="card">
     <div class="card-head" data-tour="bot-manage"><div><h2>التشغيل والكاشير</h2></div></div>
     <form method="post" action="/bots/{{ bot.id }}/restart" class="form-foot"><button type="submit" class="ghost">إعادة تشغيل البوت</button></form>
+    {% if cashier_can is not none %}
+    <form method="post" action="/bots/{{ bot.id }}/cashier/can" class="row-gap" id="cashier-can" data-tour="bot-cashier">
+      <div class="checks"><label class="check"><input type="checkbox" name="coupons" value="1" {{ 'checked' if 'coupons' in cashier_can }}>
+        <span><b>الكاشير يضيف عروضاً وبونص</b><span class="meta">كوبونات تعمل في بوته فقط، وتعطي اللاعبين رصيداً حقيقياً. يصلك إشعار بكل كوبون.</span></span></label></div>
+      <div class="form-foot"><button type="submit" class="ghost">حفظ صلاحية الكاشير</button></div>
+    </form>
+    {% endif %}
     <p>كلمة مرور جديدة للكاشير <b><bdi>{{ bot.cashier_user or '—' }}</bdi></b>. القديمة تتوقف فوراً ويُسجَّل خروجه من كل الأجهزة.</p>
     <form method="post" action="/bots/{{ bot.id }}/cashier/reset" class="form-foot row-gap"><button type="submit" class="ghost" data-confirm="إنشاء كلمة مرور جديدة للكاشير؟ القديمة لن تعمل بعد الآن.">كلمة مرور جديدة للكاشير</button></form>
   </section>

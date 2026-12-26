@@ -10,7 +10,8 @@ Web panel for the owner and cashiers.
   Never creates, opens or deletes a bot, and never sees tokens, ShamCash secrets, the platform login or `/team`.
   Changes to the ticks apply at once. Only a password hash is stored (`/app/data/sub_owners.json`).
 - **Cashier** — works only on the bot they are the cashier of: approves or rejects its deposits, pays or rejects its
-  withdrawals, answers its support messages and looks up its players. Also records manual deposits, which the owner approves.
+  withdrawals, answers its support messages and looks up its players.
+  When the owner ticks "الكاشير يضيف عروضاً وبونص" on the bot page, also adds coupons that work only in their own bots. Also records manual deposits, which the owner approves.
   Cannot change balances, stop players, settle unclear platform transfers, or see tokens, ShamCash secrets, prices and other bots.
 
 Every decision keeps the name of who made it (`by`). If two people open the same request, the second one is told it was
@@ -53,7 +54,7 @@ deposit, withdrawal and support message is sent to you by the bot it happened in
 
 Off by default. Needs an agent login used **only** by this bot (a second login signs the bot out) and
 permission for `registerPlayer`, `getPlayersForCurrentAgent`, `getPlayerBalanceById`, `depositToPlayer`,
-`withdrawFromPlayer` and `getAgentAllWallets`. "اختبار الاتصال" signs in and reads the agent's wallet without moving money.
+`withdrawFromPlayer` and `getAgentAllWallets`. "حفظ واختبار الاتصال" saves the form, signs in and reads the agent's wallet without moving money.
 
 The bot counts in dollars. "عملة حساب الوكيل" on the bot page says what the agent's wallet is in: USD, or Syrian pounds
 (`NPS`), new (1 = 100 old) or old. Pounds are worked out from the panel's rate when a transfer starts, and saved with it

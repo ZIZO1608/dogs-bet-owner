@@ -335,7 +335,7 @@ def redeem_coupon(info: dict, player: dict, code_text: str) -> tuple[bool, str]:
     code = code_text.strip().upper()
     offers = load_offers()
     offer = next((o for o in offers if o.get("code") == code and o.get("active")), None)
-    if not offer:
+    if not offer or (offer.get("bots") and info.get("id") not in offer["bots"]):  # a cashier's coupon: their bots only
         return False, "الكوبون غير صالح."
     used_codes = player.setdefault("coupons", [])
     if code in used_codes:

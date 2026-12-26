@@ -5,7 +5,7 @@
   <div>
     <p class="kicker">العروض</p>
     <h1>العروض والكوبونات</h1>
-    <p class="sub">اللاعب يكتب الكود في البوت من زر «كوبون». المبلغ الثابت يُضاف لرصيده فوراً، والنسبة تُضاف كبونص على شحنته القادمة. كل لاعب يستخدم الكود مرة واحدة.</p>
+    <p class="sub">اللاعب يكتب الكود في البوت من زر «كوبون». المبلغ الثابت يُضاف لرصيده فوراً، والنسبة تُضاف كبونص على شحنته القادمة. كل لاعب يستخدم الكود مرة واحدة.{% if role == 'cashier' %} كوبوناتك تعمل في بوتك فقط، ويصل إشعار بها إلى المالك.{% endif %}</p>
   </div>
 </div>
 {% if request.query_params.get('saved') %}<div class="notice ok"><svg class="icon"><use href="#i-check"/></svg>تم الحفظ.</div>{% endif %}
@@ -42,14 +42,15 @@
       <tbody>
       {% for o in offers %}
       <tr>
-        <td class="primary" data-label="الكود"><span class="mono">{{ o.code }}</span>{% if o.created_by %}<span class="meta">أضافه <bdi>{{ o.created_by }}</bdi></span>{% endif %}</td>
+        <td class="primary" data-label="الكود"><span class="mono">{{ o.code }}</span>{% if o.created_by %}<span class="meta">أضافه <bdi>{{ o.created_by }}</bdi></span>{% endif %}{% if is_manager and o.bots %}<span class="meta">يعمل فقط في: {% for i in o.bots %}<bdi>{{ bot_names.get(i, 'بوت محذوف') }}</bdi>{{ '، ' if not loop.last }}{% endfor %}</span>{% endif %}</td>
         <td data-label="العنوان">{{ o.title }}{% if o.note %}<span class="meta">{{ o.note }}</span>{% endif %}</td>
         <td class="n" data-label="القيمة">{% if o.kind == 'percent' %}<bdi dir="ltr">{{ o.value|num }}%</bdi>{% else %}{{ o.value|usd }}{% endif %}</td>
         <td class="n" data-label="الاستخدام"><bdi dir="ltr">{{ o.used }} / {{ o.max_uses }}</bdi></td>
         <td data-label="الحالة">{% if o.active %}<span class="pill ok">فعّال</span>{% else %}<span class="pill">موقوف</span>{% endif %}</td>
         <td class="acts" data-label="">
           {% if can.coupons %}<div class="actions" data-tour="of-actions">
-            <form method="post" action="/offers/{{ o.id }}/toggle"><button class="ghost sm" type="submit">{% if o.active %}إيقاف{% else %}تفعيل{% endif %}</button></form>
+            {% if role == 'cashier' and not o.active and o.stopped_by != user %}<span class="meta">أوقفه المالك</span>{% else %}
+            <form method="post" action="/offers/{{ o.id }}/toggle"><button class="ghost sm" type="submit">{% if o.active %}إيقاف{% else %}تفعيل{% endif %}</button></form>{% endif %}
             <form method="post" action="/offers/{{ o.id }}/delete"><button class="danger sm" type="submit" data-confirm="حذف الكوبون {{ o.code }}؟">حذف</button></form>
           </div>{% endif %}
         </td>

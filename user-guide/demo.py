@@ -110,7 +110,7 @@ async def demo_created():
 
 main.fetch_market_rate = lambda: RATE
 for name in ("cashier_damascus", "cashier_aleppo"):
-    main.CASHIERS[name] = {"password_hash": main.hash_password("demo-cash-1"), "name": name}
+    main.CASHIERS[name] = {"password_hash": main.hash_password("demo-cash-1"), "name": name, "can": ["coupons"]}
 
 for name, can in (("sami", ["coupons"]), ("rana", list(main.PERMISSIONS)), ("viewer", [])):  # sub-owners
     main.SUBS[name] = {"password_hash": main.hash_password("demo-sub-1"), "can": can, "created": T(90)}

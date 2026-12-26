@@ -30,6 +30,9 @@
       <a href="/users" data-tour="nav-users" {% if active == 'users' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-users"/></svg>اللاعبين</a>
       {% if role and not is_owner %}
       <a href="/support" data-tour="nav-support" {% if active == 'support' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-chat"/></svg>الدعم{% if c.support %}<span class="badge">{{ c.support }}</span>{% endif %}</a>
+      {% if role == "cashier" and can.coupons %}
+      <a href="/offers" data-tour="nav-offers" {% if active == 'offers' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-gift"/></svg>العروض والكوبونات</a>
+      {% endif %}
       {% endif %}
       {% if is_manager %}
       <div class="nav-label" data-tour="nav-group">الإعدادات</div>
@@ -92,6 +95,9 @@
       {% endif %}
       {% if role and not is_owner %}
       <a href="/support" data-tour="nav-support" {% if active == 'support' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-chat"/></svg>الدعم</a>
+      {% if role == "cashier" and can.coupons %}
+      <a href="/offers" data-tour="nav-offers" {% if active == 'offers' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-gift"/></svg>العروض والكوبونات</a>
+      {% endif %}
       {% endif %}
       <a href="/logout" class="out"><svg class="icon"><use href="#i-logout"/></svg>تسجيل الخروج</a>
     </div>
