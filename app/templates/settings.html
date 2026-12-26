@@ -5,10 +5,12 @@
   <div>
     <p class="kicker">للمالك فقط</p>
     <h1>ShamCash</h1>
-    <p class="sub">تُستخدم لكل بوت ليس له قيم خاصة في صفحته. إذا وضعت أسراراً في صفحة البوت فهي التي تظهر للاعبيه.</p>
+    <p class="sub">حساب واحد لكل البوتات ولكل الكاشيرية. ما تكتبه هنا يظهر لكل اللاعبين عند الشحن.</p>
   </div>
 </div>
 {% if request.query_params.get('saved') %}<div class="notice ok"><svg class="icon"><use href="#i-check"/></svg>تم حفظ الأسرار.</div>{% endif %}
+{% if old_shamcash %}<div class="notice warn" role="alert"><svg class="icon"><use href="#i-alert"/></svg><div>كانت هذه البوتات تستقبل الدفع على حساب آخر، وصارت الآن على الحساب المكتوب هنا. تأكد أنه الصحيح ثم اضغط حفظ.
+  {% for b in old_shamcash %}<br><b><bdi>{{ b.name }}</bdi></b>: <bdi class="mono">{{ b.old_shamcash|join(' · ') }}</bdi>{% endfor %}</div></div>{% endif %}
 <section class="card" style="max-width:640px">
   <form method="post">
     <label for="s-api">API key من api.payment-api.shop</label>

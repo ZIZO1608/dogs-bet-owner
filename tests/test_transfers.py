@@ -461,3 +461,23 @@ def test_currency_is_chosen_on_the_bot_page(pounds):
         c.post("/bots/b1/settings", data={**form, **bad})
         assert pounds.info["agent_currency"] == "NPS1"
     assert 'value="NPS1" selected' in c.get("/bots/b1").text
+
+
+def test_save_and_test_uses_what_was_just_typed(site):
+    for key in ("agent_base_url", "agent_username", "agent_password"):
+        site.info[key] = ""
+    c = _client()
+    html = c.post("/bots/b1/settings", data={"then": "test"}).text
+    assert "املأ هذه الخانات أولاً: Base URL، Agent username، Agent password" in html
+    html = c.post("/bots/b1/settings", data={"then": "test", "agent_base_url": site.url + "/login?x=1", "agent_username": "agent",
+                                             "agent_password": "pw", "agent_currency": "USD"}).text
+    assert "الاتصال يعمل" in html and "250.00" in html and site.info["agent_base_url"] == site.url
+    site.info["syp_rate"] = 13000
+    assert "بيانات الدخول صحيحة" in c.post("/bots/b1/settings", data={
+        "then": "test", "agent_base_url": site.url, "agent_username": "agent", "agent_currency": "NPS100"}).text
+
+
+@pytest.mark.parametrize("typed", ["Agents.Site.com", " https://agents.site.com/ ", "agents.site.com/login", "HTTPS://agents.site.com/#/x"])
+def test_address_is_cleaned(typed):
+    assert agent.clean_url(typed) == "https://agents.site.com"
+    assert agent.clean_url("  ") == ""

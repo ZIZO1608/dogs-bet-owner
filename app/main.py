@@ -43,6 +43,7 @@ from app.runner import (
     load_offers,
     notify,
     now_local,
+    notify_owner,
     refund_transfer,
     run_transfer,
     save_bots,
@@ -254,6 +255,37 @@ def _migrate_cashiers() -> None:
 
 _migrate_cashiers()
 
+SHAMCASH = ("shamcash_secret1", "shamcash_secret2", "shamcash_secret3", "shamcash_api_key")
+
+
+def _one_shamcash() -> None:
+    """Bots used to have their own ShamCash values. Now the ShamCash page serves them all: if it is still empty it takes
+    the first bot's values, and a bot that paid into another account is listed there until the owner saves the page."""
+    old = {}
+    for bot_id, info in BOTS.items():
+        values = {key: str(info.pop(key) or "").strip() for key in SHAMCASH if key in info}
+        if any(values.values()):
+            old[bot_id] = values
+    if not old:
+        return
+    secret_keys = SHAMCASH[:3]
+    if not any(SETTINGS.get(key) for key in secret_keys):
+        source = next((v for v in old.values() if any(v.get(key) for key in secret_keys)), {})
+        SETTINGS.update({key: source.get(key, "") for key in secret_keys})
+        if source.get("shamcash_api_key"):
+            SETTINGS["shamcash_api_key"] = source["shamcash_api_key"]
+    if not SETTINGS.get("shamcash_api_key"):
+        SETTINGS["shamcash_api_key"] = next((v["shamcash_api_key"] for v in old.values() if v.get("shamcash_api_key")), "")
+    for bot_id, values in old.items():
+        own = [values.get(key, "") for key in secret_keys]
+        if any(own) and own != [SETTINGS.get(key, "") for key in secret_keys]:
+            BOTS[bot_id]["old_shamcash"] = [value for value in own if value]
+    save_settings_file()  # first: a crash here must not lose the only copy
+    save_bots(BOTS)
+
+
+_one_shamcash()
+
 APPROVABLE = ("pending", "verified", "mismatch")  # bot deposit statuses the owner can still decide
 MAX_LOGO_BYTES = 2 * 1024 * 1024
 
@@ -291,10 +323,13 @@ def role_of(user: str | None) -> str | None:
 
 
 def can(user: str | None, permission: str) -> bool:
-    """May this person change it? A cashier decides requests only, and only for their own bot (see require_bot)."""
+    """May this person change it? A cashier works on their own bots only (see require_bot): requests always, and
+    coupons when the owner allows it."""
     role = role_of(user)
     if role == "sub":
         return permission in SUBS[user].get("can", [])
+    if role == "cashier" and permission == "coupons":  # without a bot the coupon would have nowhere to work
+        return "coupons" in CASHIERS[user].get("can", []) and bool(bots_of(user))
     return role == "owner" or (role == "cashier" and permission == "requests")
 
 
@@ -332,6 +367,18 @@ def bots_of(user: str | None) -> list[dict]:
     if role in ("owner", "sub"):
         return list(BOTS.values())
     return [bot for bot in BOTS.values() if role == "cashier" and bot.get("cashier_user") == user]
+
+
+def cashier_choices() -> list[tuple[str, list[str]]]:
+    """Every cashier with the names of their bots, for the owner to pick from."""
+    return [(user, [bot.get("name", "") for bot in BOTS.values() if bot.get("cashier_user") == user]) for user in CASHIERS]
+
+
+def _drop_idle_cashier(user: str | None) -> None:
+    """A cashier without any bot loses the account, unless a bot for them is being created right now."""
+    if user in CASHIERS and not maker.cashier_reserved(user) and not any(b.get("cashier_user") == user for b in BOTS.values()):
+        CASHIERS.pop(user)
+        _write_json(CASHIERS_FILE, CASHIERS)
 
 
 def require_bot(request: Request, bot_id: str) -> tuple[str | None, dict | None]:
@@ -659,7 +706,7 @@ async def bots_page(request: Request):
 async def new_bot_page(request: Request):
     if not require_owner(request):
         return RedirectResponse("/")
-    return page(request, "new_bot.html", "bots", auto=bool(SETTINGS.get("main_bot_token")))
+    return page(request, "new_bot.html", "bots", auto=bool(SETTINGS.get("main_bot_token")), cashiers=cashier_choices())
 
 
 @app.post("/bots/new")
@@ -670,22 +717,21 @@ async def create_bot(
     cashier_user: str = Form(""),
     cashier_pass: str = Form(""),
     generate: str = Form(""),
-    shamcash_secret1: str = Form(""),
-    shamcash_secret2: str = Form(""),
-    shamcash_secret3: str = Form(""),
+    same_cashier: str = Form(""),
 ):
     if not require_owner(request):
         return RedirectResponse("/")
     bot_id = secrets.token_hex(4)
     cashier_user = cashier_user.strip()
+    same_cashier = same_cashier.strip()  # one of the cashiers we already have, who gets this bot too
     if generate or not cashier_user:
         cashier_user = f"cashier_{bot_id[:4]}"
         cashier_pass = secrets.token_urlsafe(9)
-    typed = {"name": name, "cashier_user": "" if generate else cashier_user, "shamcash_secret1": shamcash_secret1,
-             "shamcash_secret2": shamcash_secret2, "shamcash_secret3": shamcash_secret3}
+    typed = {"name": name, "cashier_user": "" if generate else cashier_user, "same_cashier": same_cashier}
 
     def again(error: str):
-        return page(request, "new_bot.html", "bots", form=typed, auto=bool(SETTINGS.get("main_bot_token")), error=error)
+        return page(request, "new_bot.html", "bots", form=typed, auto=bool(SETTINGS.get("main_bot_token")),
+                    cashiers=cashier_choices(), error=error)
 
     token = token.strip()
     auto = not token and bool(SETTINGS.get("main_bot_token"))
@@ -695,22 +741,26 @@ async def create_bot(
         return again("التوكن غير صحيح. انسخه كاملاً من @BotFather، مثل 123456:ABC-xyz")
     if _token_in_use(token):
         return again("هذا التوكن مستخدم في بوت آخر.")
-    if role_of(cashier_user) or maker.cashier_reserved(cashier_user):
-        return again("اسم الكاشير مستخدم أو محجوز")
-    if len(cashier_pass) < 8:
+    if same_cashier:
+        if same_cashier not in CASHIERS:
+            return again("هذا الكاشير لم يعد موجوداً. اختر غيره أو أنشئ كاشيراً جديداً.")
+        cashier_user, cashier_pass = same_cashier, ""
+    elif role_of(cashier_user) or maker.cashier_reserved(cashier_user):
+        return again("اسم الكاشير مستخدم أو محجوز. لإعطاء البوت لكاشير موجود اختره من القائمة.")
+    elif len(cashier_pass) < 8:
         return again("كلمة مرور الكاشير 8 أحرف على الأقل")
     fields = {
         "id": bot_id,
         "name": name,
         "cashier_user": cashier_user,
-        "password_hash": hash_password(cashier_pass),
-        "shamcash_secret1": shamcash_secret1.strip(),
-        "shamcash_secret2": shamcash_secret2.strip(),
-        "shamcash_secret3": shamcash_secret3.strip(),
+        "password_hash": CASHIERS[same_cashier]["password_hash"] if same_cashier else hash_password(cashier_pass),
+        "same_cashier": bool(same_cashier),
     }
     if auto:  # Telegram creates it through the main bot; add_bot() runs when the token arrives
         return RedirectResponse(f"/bots/auto/{maker.open_request(fields, cashier_pass)}", status_code=303)
     await add_bot(fields, token)
+    if same_cashier:  # they keep the password they have
+        return RedirectResponse(f"/bots/{bot_id}?created=same", status_code=303)
     # Shown ONCE on the next page; only the hash is kept.
     request.session["new_cashier"] = {"user": cashier_user, "password": cashier_pass}
     return RedirectResponse(f"/bots/{bot_id}", status_code=303)
@@ -721,10 +771,12 @@ async def add_bot(fields: dict, token: str) -> None:
     if bot_by_number(token.split(":")[0]):
         return
     bot_id, user = fields["id"], fields["cashier_user"]
-    if user in SUBS or user in CASHIERS and CASHIERS[user].get("password_hash") != fields["password_hash"]:  # taken while Telegram was creating the bot: never replace someone's password
+    same = fields.get("same_cashier") and user in CASHIERS  # the owner chose a cashier who already works here
+    if not same and (user in SUBS or user in CASHIERS and CASHIERS[user].get("password_hash") != fields["password_hash"]):  # taken while Telegram was creating the bot: never replace someone's password
         user = fields["cashier_user"] = f"{user}_{bot_id[:4]}"
-    CASHIERS[user] = {"password_hash": fields["password_hash"], "name": fields["name"]}
-    _write_json(CASHIERS_FILE, CASHIERS)
+    if not same:
+        CASHIERS[user] = {**CASHIERS.get(user, {}), "password_hash": fields["password_hash"], "name": fields["name"]}
+        _write_json(CASHIERS_FILE, CASHIERS)
     BOTS[bot_id] = {
         "id": bot_id,
         "name": fields["name"],
@@ -734,7 +786,6 @@ async def add_bot(fields: dict, token: str) -> None:
         "created": now_local().strftime("%Y-%m-%d %H:%M"),
         "status": "starting",
         "logo": "",
-        **{key: fields[key] for key in ("shamcash_secret1", "shamcash_secret2", "shamcash_secret3")},
         "syp_rate": SETTINGS["syp_rate"],
         "min_deposit": SETTINGS["min_deposit"],
         "max_deposit": SETTINGS["max_deposit"],
@@ -804,7 +855,8 @@ async def auto_bot_page(request: Request, code: str):
         if password:  # shown ONCE on the next page
             request.session["new_cashier"] = {"user": req["cashier_user"], "password": password}
         bot_id = bot_by_number(req["tg_id"])
-        return RedirectResponse(f"/bots/{bot_id}?created=1" if bot_id else "/bots", status_code=303)
+        created = "same" if req.get("same_cashier") else "1"
+        return RedirectResponse(f"/bots/{bot_id}?created={created}" if bot_id else "/bots", status_code=303)
     return page(request, "auto_bot.html", "bots", req=req, code=code, step=_auto_step(req),
                 link=f"https://t.me/{SETTINGS['main_bot_username']}?start={code}")
 
@@ -870,12 +922,10 @@ async def bot_page(request: Request, bot_id: str):
     info.setdefault("min_withdraw", SETTINGS["min_withdraw"])
     info.setdefault("max_withdraw", SETTINGS["max_withdraw"])
     info.setdefault("withdraw_fee", SETTINGS["withdraw_fee"])
-    info.setdefault("shamcash_secret1", "")
-    info.setdefault("shamcash_secret2", "")
-    info.setdefault("shamcash_secret3", "")
     new_cashier = request.session.pop("new_cashier", None)
     owed = sum(float(p.get("balance") or 0) for p in (info.get("players") or {}).values())
-    return page(request, "bot.html", "bots", bot=info, new_cashier=new_cashier, settings=SETTINGS,
+    return page(request, "bot.html", "bots", bot=info, new_cashier=new_cashier, settings=SETTINGS, cashiers=cashier_choices(),
+                cashier_can=CASHIERS[info["cashier_user"]].get("can", []) if info.get("cashier_user") in CASHIERS else None,
                 agent_test=request.session.pop("agent_test", None), agent_ready=agent.configured(info), owed=round(owed, 2))
 
 
@@ -883,10 +933,6 @@ async def bot_page(request: Request, bot_id: str):
 async def save_bot_settings(
     request: Request,
     bot_id: str,
-    shamcash_api_key: str = Form(""),
-    shamcash_secret1: str = Form(""),
-    shamcash_secret2: str = Form(""),
-    shamcash_secret3: str = Form(""),
     agent_base_url: str = Form(""),
     agent_username: str = Form(""),
     agent_password: str = Form(""),
@@ -897,6 +943,7 @@ async def save_bot_settings(
     max_withdraw: float = Form(133000),
     withdraw_fee: float = Form(15),
     auto_transfer: str = Form(""),
+    then: str = Form(""),
 ):
     if not require_owner(request):
         return RedirectResponse("/")
@@ -906,10 +953,7 @@ async def save_bot_settings(
     if not _limits_ok(min_deposit, max_deposit, min_withdraw, max_withdraw, withdraw_fee):
         return RedirectResponse(f"/bots/{bot_id}?bad=1", status_code=303)
     info.update({
-        "shamcash_secret1": shamcash_secret1.strip(),
-        "shamcash_secret2": shamcash_secret2.strip(),
-        "shamcash_secret3": shamcash_secret3.strip(),
-        "agent_base_url": agent_base_url.strip().rstrip("/"),
+        "agent_base_url": agent.clean_url(agent_base_url),
         "agent_username": agent_username.strip(),
         "auto_transfer": bool(auto_transfer),
         "syp_rate": SETTINGS["syp_rate"],
@@ -920,13 +964,14 @@ async def save_bot_settings(
         "withdraw_fee": withdraw_fee,
     })
     # Secret fields are never sent back to the browser; an empty box means "keep the current one".
-    if shamcash_api_key.strip():
-        info["shamcash_api_key"] = shamcash_api_key.strip()
     if agent_currency in agent.CURRENCIES:
         info["agent_currency"] = agent_currency
     if agent_password.strip():
         info["agent_password"] = agent_password.strip()
     save_bots(BOTS)
+    if then == "test":  # one button saves and tests, so what was just typed is what gets tested
+        request.session["agent_test"] = await _test_agent(info)
+        return RedirectResponse(f"/bots/{bot_id}?saved=1#agent", status_code=303)
     return RedirectResponse(f"/bots/{bot_id}?saved=1", status_code=303)
 
 
@@ -981,6 +1026,42 @@ async def reset_cashier(request: Request, bot_id: str):
     return RedirectResponse(f"/bots/{bot_id}", status_code=303)
 
 
+@app.post("/bots/{bot_id}/cashier/move")
+async def move_bot(request: Request, bot_id: str, cashier: str = Form("")):
+    """Give the bot to another cashier, who may have other bots too. "new" creates one."""
+    if not require_owner(request):
+        return RedirectResponse("/")
+    info = BOTS.get(bot_id)
+    if not info:
+        return RedirectResponse("/bots")
+    before = info.get("cashier_user")
+    if cashier == "new":
+        cashier, password = f"cashier_{secrets.token_hex(3)}", secrets.token_urlsafe(9)
+        CASHIERS[cashier] = {"password_hash": hash_password(password), "name": info.get("name", "")}
+        _write_json(CASHIERS_FILE, CASHIERS)
+        request.session["new_cashier"] = {"user": cashier, "password": password}  # shown once
+    elif cashier not in CASHIERS:
+        return RedirectResponse(f"/bots/{bot_id}?cashier_err=1#manage", status_code=303)
+    if cashier != before:
+        info["cashier_user"] = cashier
+        save_bots(BOTS)
+        _drop_idle_cashier(before)
+    return RedirectResponse(f"/bots/{bot_id}?moved=1", status_code=303)
+
+
+@app.post("/bots/{bot_id}/cashier/can")
+async def save_cashier_can(request: Request, bot_id: str, coupons: str = Form("")):
+    if not require_owner(request):
+        return RedirectResponse("/")
+    info = BOTS.get(bot_id)
+    if not info:
+        return RedirectResponse("/bots")
+    if info.get("cashier_user") in CASHIERS:
+        CASHIERS[info["cashier_user"]]["can"] = ["coupons"] if coupons else []
+        _write_json(CASHIERS_FILE, CASHIERS)
+    return RedirectResponse(f"/bots/{bot_id}?saved=1#manage", status_code=303)
+
+
 @app.post("/bots/{bot_id}/delete")
 async def delete_bot(request: Request, bot_id: str, confirm_name: str = Form("")):
     if not require_owner(request):
@@ -994,9 +1075,7 @@ async def delete_bot(request: Request, bot_id: str, confirm_name: str = Form("")
     BOTS.pop(bot_id, None)
     save_bots(BOTS)
     user = info.get("cashier_user")
-    if user in CASHIERS and not any(b.get("cashier_user") == user for b in BOTS.values()):
-        CASHIERS.pop(user)
-        _write_json(CASHIERS_FILE, CASHIERS)
+    _drop_idle_cashier(user)
     await stop_bot(bot_id)
     return RedirectResponse("/bots?deleted=1", status_code=303)
 
@@ -1053,6 +1132,18 @@ async def decide_transfer(request: Request, bot_id: str, transfer_id: str, actio
     return RedirectResponse(f"{back}#transfers", status_code=303)
 
 
+async def _test_agent(info: dict) -> dict:
+    missing = [label for key, label in (("agent_base_url", "Base URL"), ("agent_username", "Agent username"),
+                                        ("agent_password", "Agent password")) if not info.get(key)]
+    try:
+        if missing:
+            raise agent.Refused(f"املأ هذه الخانات أولاً: {'، '.join(missing)}")
+        money = await asyncio.to_thread(agent.test_connection, info)
+        return {"ok": True, "text": f"الاتصال يعمل. المتاح عند الوكيل: {money}"}
+    except Exception as exc:
+        return {"ok": False, "text": f"فشل الاتصال: {exc}"[:300]}
+
+
 @app.post("/bots/{bot_id}/agent/test")
 async def test_agent(request: Request, bot_id: str):
     if not require_owner(request):
@@ -1060,14 +1151,7 @@ async def test_agent(request: Request, bot_id: str):
     info = BOTS.get(bot_id)
     if not info:
         return RedirectResponse("/bots")
-    try:
-        if not agent.configured(info):
-            raise agent.Refused("بيانات Agent API ناقصة. احفظها أولاً")
-        money = await asyncio.to_thread(agent.test_connection, info)
-        result = {"ok": True, "text": f"الاتصال يعمل. المتاح عند الوكيل: {money}"}
-    except Exception as exc:
-        result = {"ok": False, "text": f"فشل الاتصال: {exc}"[:300]}
-    request.session["agent_test"] = result
+    request.session["agent_test"] = await _test_agent(info)
     return RedirectResponse(f"/bots/{bot_id}#agent", status_code=303)
 
 
@@ -1200,11 +1284,26 @@ async def support_page(request: Request):
     return page(request, "support.html", "support", bots=bots_of(user))
 
 
+def require_coupons(request: Request):
+    """Whoever may change coupons, cashiers the owner allowed included. They must check _own_offer too."""
+    user = require_login(request)
+    return user if user and can(user, "coupons") else None
+
+
+def _own_offer(user: str, offer: dict) -> bool:
+    """A cashier only touches coupons that work in their own bots and nowhere else."""
+    if role_of(user) != "cashier":
+        return True
+    return bool(offer.get("bots")) and set(offer["bots"]) <= {bot["id"] for bot in bots_of(user)}
+
+
 @app.get("/offers", response_class=HTMLResponse)
 async def offers_page(request: Request):
-    if not require_manager(request):
+    user = require_manager(request) or require_coupons(request)
+    if not user:
         return RedirectResponse("/")
-    return page(request, "offers.html", "offers", offers=load_offers())
+    offers = [o for o in load_offers() if role_of(user) != "cashier" or _own_offer(user, o)]
+    return page(request, "offers.html", "offers", offers=offers, bot_names={b["id"]: b["name"] for b in BOTS.values()})
 
 
 @app.post("/offers")
@@ -1217,7 +1316,7 @@ async def create_offer(
     max_uses: int = Form(100),
     note: str = Form(""),
 ):
-    user = require_can(request, "coupons")
+    user = require_coupons(request)
     if not user:
         return RedirectResponse("/")
     offers = load_offers()
@@ -1241,29 +1340,39 @@ async def create_offer(
         "created_by": user,
         "created": now_local().strftime("%Y-%m-%d %H:%M"),
     })
+    mine = bots_of(user) if role_of(user) == "cashier" else []
+    if mine:  # no "bots" = works in every bot
+        offers[0]["bots"] = [bot["id"] for bot in mine]
     save_offers(offers)
+    if mine:
+        await notify_owner(mine[0]["id"], texts.owner_coupon(user, "، ".join(b["name"] for b in mine), offers[0]))
     return RedirectResponse("/offers?saved=1", status_code=303)
 
 
 @app.post("/offers/{offer_id}/toggle")
 async def toggle_offer(request: Request, offer_id: str):
-    user = require_can(request, "coupons")
+    user = require_coupons(request)
     if not user:
         return RedirectResponse("/")
     offers = load_offers()
     for offer in offers:
-        if offer["id"] == offer_id:
-            offer["active"] = not offer.get("active", True)
+        if offer["id"] != offer_id or not _own_offer(user, offer):
+            continue
+        if offer.get("active", True):
+            offer.update(active=False, stopped_by=user)
+        elif role_of(user) != "cashier" or offer.get("stopped_by") == user:  # what the owner stopped stays stopped
+            offer["active"] = True
+            offer.pop("stopped_by", None)
     save_offers(offers)
     return RedirectResponse("/offers", status_code=303)
 
 
 @app.post("/offers/{offer_id}/delete")
 async def delete_offer(request: Request, offer_id: str):
-    user = require_can(request, "coupons")
+    user = require_coupons(request)
     if not user:
         return RedirectResponse("/")
-    save_offers([o for o in load_offers() if o["id"] != offer_id])
+    save_offers([o for o in load_offers() if o["id"] != offer_id or not _own_offer(user, o)])
     return RedirectResponse("/offers", status_code=303)
 
 
@@ -1443,7 +1552,8 @@ async def save_prices(
 async def settings_page(request: Request):
     if not require_owner(request):
         return RedirectResponse("/")
-    return page(request, "settings.html", "settings", settings=SETTINGS)
+    return page(request, "settings.html", "settings", settings=SETTINGS,
+                old_shamcash=[bot for bot in BOTS.values() if bot.get("old_shamcash")])
 
 
 @app.post("/settings")
@@ -1464,6 +1574,8 @@ async def save_settings(
     if shamcash_api_key.strip():  # never sent back to the browser; empty means "keep the current one"
         SETTINGS["shamcash_api_key"] = shamcash_api_key.strip()
     save_settings_file()
+    if [info.pop("old_shamcash") for info in BOTS.values() if "old_shamcash" in info]:  # the owner has now decided
+        save_bots(BOTS)
     return RedirectResponse("/settings?saved=1", status_code=303)
 
 

@@ -30,7 +30,7 @@ def bot(n, name):
     who = lambda i: {"player": PEOPLE[i][0], "telegram_id": 700100 + n * 10 + i}
     base = dict(id=f"b{n}", name=name, token="", tg_name=["dogs_damascus_bot", "dogs_aleppo_bot"][n - 1], status="running", created=T(700), cashier_user=["cashier_damascus", "cashier_aleppo"][n - 1],
                 syp_rate=13250.0, rate_sell=13250.0, rate_buy=13100.0, min_deposit=10, max_deposit=5000, min_withdraw=50,
-                max_withdraw=5000, withdraw_fee=5, shamcash_secret1="", shamcash_secret2="", shamcash_secret3="",
+                max_withdraw=5000, withdraw_fee=5,
                 agent_base_url="https://agents.example.com", agent_username="agent_demo", agent_password="x", agent_currency="NPS100", auto_transfer=True,
                 players=players, bot_deposits=[], withdraws=[], transfers=[], support=[], actions=[], adjustments=[])
     old = [{"id": f"o{n}{k}", **who(k % 5), "amount": a, "credit_usd": a, "credited": a, "bonus": 0, "tx_id": f"4418{n}20{k}", "status": "approved",
@@ -81,7 +81,7 @@ async def notify(bot_id, telegram_id, text, keyboard=None):
 
 SENT = []
 runner.start_bot, runner.notify = start_bot, notify
-runner.verify_shamcash = lambda info, tx: {"ok": True, "amount": 1325000, "currency": "SYP"}
+runner.verify_shamcash = lambda tx: {"ok": True, "amount": 1325000, "currency": "SYP"}
 runner._register_on_platform = lambda *a: (True, "✅ الحساب جاهز على الموقع.")
 runner.make_site_password = lambda: "Demo-7Kq2!"
 agent.player_balance = lambda *a: 420.0
@@ -110,7 +110,7 @@ async def demo_created():
 
 main.fetch_market_rate = lambda: RATE
 for name in ("cashier_damascus", "cashier_aleppo"):
-    main.CASHIERS[name] = {"password_hash": main.hash_password("demo-cash-1"), "name": name}
+    main.CASHIERS[name] = {"password_hash": main.hash_password("demo-cash-1"), "name": name, "can": ["coupons"]}
 
 for name, can in (("sami", ["coupons"]), ("rana", list(main.PERMISSIONS)), ("viewer", [])):  # sub-owners
     main.SUBS[name] = {"password_hash": main.hash_password("demo-sub-1"), "can": can, "created": T(90)}

@@ -39,7 +39,7 @@ LOGOS.mkdir(parents=True, exist_ok=True)
 _tasks: dict[str, asyncio.Task] = {}
 _bots: dict[str, Bot] = {}
 _store: dict = {}
-_defaults: dict = {}  # the panel's general settings; ShamCash values here are used by bots without their own
+_defaults: dict = {}  # the panel's general settings; its ShamCash values are used by every bot
 
 try:
     LOCAL_TZ = ZoneInfo(os.getenv("PANEL_TZ") or "Asia/Damascus")
@@ -72,17 +72,14 @@ def bind(bots: dict, defaults: dict | None = None) -> None:
         _defaults = defaults
 
 
-def shamcash_secrets(info: dict) -> list[str]:
-    """The bot's own secrets, or the general ones from the ShamCash page if it has none."""
-    for source in (info, _defaults):
-        found = [str(source.get(f"shamcash_secret{i}") or "").strip() for i in (1, 2, 3)]
-        if any(found):
-            return [value for value in found if value]
-    return []
+def shamcash_secrets() -> list[str]:
+    """One ShamCash account for every bot and cashier: the values from the ShamCash page."""
+    found = [str(_defaults.get(f"shamcash_secret{i}") or "").strip() for i in (1, 2, 3)]
+    return [value for value in found if value]
 
 
-def shamcash_api_key(info: dict) -> str:
-    return str(info.get("shamcash_api_key") or _defaults.get("shamcash_api_key") or "").strip()
+def shamcash_api_key() -> str:
+    return str(_defaults.get("shamcash_api_key") or "").strip()
 
 
 def log_action(info: dict, user: str, text: str) -> None:
@@ -335,7 +332,7 @@ def redeem_coupon(info: dict, player: dict, code_text: str) -> tuple[bool, str]:
     code = code_text.strip().upper()
     offers = load_offers()
     offer = next((o for o in offers if o.get("code") == code and o.get("active")), None)
-    if not offer:
+    if not offer or (offer.get("bots") and info.get("id") not in offer["bots"]):  # a cashier's coupon: their bots only
         return False, "الكوبون غير صالح."
     used_codes = player.setdefault("coupons", [])
     if code in used_codes:
@@ -374,10 +371,10 @@ def _limits(info: dict) -> tuple[float, float]:
     return float(info.get("min_deposit") or 1), float(info.get("max_deposit") or 100000)
 
 
-def verify_shamcash(info: dict, transaction_id: str) -> dict:
-    api_key = shamcash_api_key(info)
+def verify_shamcash(transaction_id: str) -> dict:
+    api_key = shamcash_api_key()
     if not api_key:
-        return {"ok": False, "error": "ضع ShamCash API key في صفحة البوت"}
+        return {"ok": False, "error": "ضع ShamCash API key في صفحة ShamCash"}
     req = urllib.request.Request(
         "https://api.payment-api.shop/api/sham/transaction",
         data=json.dumps({"transactionId": transaction_id}).encode(),
@@ -956,7 +953,7 @@ async def step_deposit_amount(chat: Chat) -> None:
     if amount <= 0 or amount < lo or amount > hi:
         await chat.retry(texts.out_of_limits(lo, hi))
         return
-    await chat.ask(texts.pay_shamcash(chat.info, amount, shamcash_secrets(chat.info)), "deposit_tx",
+    await chat.ask(texts.pay_shamcash(chat.info, amount, shamcash_secrets()), "deposit_tx",
                    amount=amount, account=chat.state.get("account"))
 
 
@@ -971,7 +968,7 @@ async def step_deposit_tx(chat: Chat) -> None:
         return
     # The step is kept until the request is saved: if the server restarts here, the player just sends the ID again.
     await chat.message.answer(texts.CHECKING)
-    check = await asyncio.to_thread(verify_shamcash, info, tx_id)
+    check = await asyncio.to_thread(verify_shamcash, tx_id)
     # Check again right before saving: another request with the same ID may have
     # been saved while we were waiting for ShamCash.
     if tx_already_used(tx_id):

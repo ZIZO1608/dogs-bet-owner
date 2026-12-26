@@ -98,15 +98,14 @@ def test_cashier_cannot_manage_bots(fake_bots):
     assert info["name"] == "Test" and "b1" in main.BOTS and fake_bots == []
 
 
-def test_general_shamcash_values_are_a_fallback():
+def test_every_bot_uses_the_one_shamcash():
     c = _client()
     c.post("/settings", data={"shamcash_secret1": "GENERAL", "shamcash_api_key": "KEY-general"})
-    assert runner.shamcash_secrets({}) == ["GENERAL"] and "GENERAL" in texts.pay_shamcash({}, 5, runner.shamcash_secrets({}))
-    assert runner.shamcash_secrets({"shamcash_secret2": "OWN"}) == ["OWN"]
-    assert runner.shamcash_api_key({}) == "KEY-general" and runner.shamcash_api_key({"shamcash_api_key": "own"}) == "own"
+    assert runner.shamcash_secrets() == ["GENERAL"] and "GENERAL" in texts.pay_shamcash({}, 5, runner.shamcash_secrets())
+    assert runner.shamcash_api_key() == "KEY-general"
     assert "KEY-general" not in c.get("/settings").text
     c.post("/settings", data={"shamcash_secret1": "GENERAL"})
-    assert runner.shamcash_api_key({}) == "KEY-general"  # empty box keeps it
+    assert runner.shamcash_api_key() == "KEY-general"  # empty box keeps it
 
 
 def test_times_are_syria_time():

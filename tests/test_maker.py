@@ -98,7 +98,7 @@ def _step(c, code):
 def test_whole_way_from_name_to_running_bot(tg):
     c = _client()
     assert "main=ok" in _connect(c)
-    code = _ask(c, shamcash_secret1="PAY")
+    code = _ask(c)
     html = c.get(f"/bots/auto/{code}").text
     assert f"https://t.me/wolf_main_bot?start={code}" in html and _step(c, code) == "wait"
 
@@ -109,7 +109,7 @@ def test_whole_way_from_name_to_running_bot(tg):
     assert _go(_made(OWNER), _made_message(OWNER)) is True  # Telegram reports it twice
     assert len(main.BOTS) == 1 and len(tg.started) == 1
     (bot_id, info), = main.BOTS.items()
-    assert info["token"] == NEW and info["shamcash_secret1"] == "PAY" and info["status"] == "running"
+    assert info["token"] == NEW and info["status"] == "running"
     assert ("setManagedBotAccessSettings", {"user_id": 555, "is_access_restricted": False}) in tg.calls
 
     page = c.get(f"/bots/auto/{code}")

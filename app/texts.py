@@ -333,5 +333,13 @@ def owner_support(player: dict, text: str) -> str:
     return f"💬 <b>رسالة دعم جديدة</b>\n\n{_who(player)}\n\n{esc(text[:3000])}\n\nالرد من صفحة البوت في لوحة التحكم."
 
 
+def owner_coupon(cashier: str, bots: str, offer: dict) -> str:
+    fixed = offer["kind"] == "fixed"
+    value = f"{usd(offer['value'])} لكل لاعب" if fixed else f"بونص {num(offer['value'])}% على الشحنة القادمة"
+    cost = f"\n💰 أقصى تكلفة: <b>{usd(offer['value'] * offer['max_uses'])}</b>" if fixed else ""
+    return (f"🎁 <b>الكاشير أضاف كوبوناً</b>\n\n👤 {esc(cashier)} · {esc(bots)}\n🏷 <code>{esc(offer['code'])}</code>: {value}\n"
+            f"🔢 عدد الاستخدامات: {num(offer['max_uses'])}{cost}\n\nيمكنك إيقافه من صفحة العروض والكوبونات.")
+
+
 def owner_test(bot_name: str) -> str:
     return f"✅ ستصلك هنا تنبيهات بوت <b>{esc(bot_name)}</b>: الشحن والسحب والدعم."
