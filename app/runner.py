@@ -7,6 +7,7 @@ import secrets
 import string
 import time
 import unicodedata
+import urllib.error
 import urllib.request
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -291,9 +292,20 @@ def _register_unlocked(info: dict, username: str, password: str) -> tuple[bool |
         )
         with urllib.request.urlopen(req2, timeout=25) as resp2:
             created = json.loads(resp2.read().decode())
-        if created.get("result") in (1, True) or created.get("status") is True:
+        # "status" is true in refusals too, and a refusal can come with HTTP 200: only "result" tells
+        if isinstance(created, dict) and created.get("result") in (1, "1"):
             return True, "✅ الحساب جاهز على الموقع."
+        log.warning("registerPlayer refused: %s", agent._reason(created))
         return False, "المنصة رفضت الحساب. جرّب اسماً آخر."
+    except urllib.error.HTTPError as exc:
+        try:
+            reason = agent._reason(json.loads(exc.read().decode()))
+        except Exception:
+            reason = ""
+        log.warning("Agent API answered HTTP %s: %s", exc.code, reason)
+        if exc.code == 422:  # the documented answer for an account it doesn't accept
+            return False, "المنصة رفضت الحساب. جرّب اسماً آخر."
+        return False, "تعذر الاتصال بالمنصة. حاول لاحقاً أو تواصل مع الدعم."
     except Exception:
         log.warning("registerPlayer failed", exc_info=True)
         return False, "تعذر الاتصال بالمنصة. حاول لاحقاً."
