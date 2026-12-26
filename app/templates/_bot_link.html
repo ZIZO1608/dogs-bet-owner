@@ -1,0 +1,7 @@
+{# The bot's link for players. Needs b (a bot). Its name is learned from Telegram when the bot starts. #}
+{% if b.tg_name %}
+<div class="bot-link">
+  <a class="link mono" dir="ltr" href="https://t.me/{{ b.tg_name }}" target="_blank" rel="noopener">t.me/{{ b.tg_name }}</a>
+  <button type="button" class="ghost sm" data-copy="https://t.me/{{ b.tg_name }}">نسخ الرابط</button>
+</div>
+{% else %}<span class="meta">يظهر الرابط بعد تشغيل البوت.</span>{% endif %}

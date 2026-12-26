@@ -512,3 +512,7 @@ fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 .checks b { color: var(--text); font-size: 14.5px; }
 .checks .meta { font-size: 13px; margin-top: 2px; }
 fieldset:disabled :is(input, select) { opacity: .65; cursor: not-allowed; }
+
+/* A bot's link with its copy button */
+.bot-link { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+.bot-link a { overflow-wrap: anywhere; min-width: 0; }

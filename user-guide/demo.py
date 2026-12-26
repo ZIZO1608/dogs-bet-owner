@@ -28,7 +28,7 @@ def bot(n, name):
                "accounts": [{"username": u, "password": "-", "on_site": True}], "banned": u == "omar_k"}
                for i, (u, full, bal) in enumerate(PEOPLE)}
     who = lambda i: {"player": PEOPLE[i][0], "telegram_id": 700100 + n * 10 + i}
-    base = dict(id=f"b{n}", name=name, token="", status="running", created=T(700), cashier_user=["cashier_damascus", "cashier_aleppo"][n - 1],
+    base = dict(id=f"b{n}", name=name, token="", tg_name=["dogs_damascus_bot", "dogs_aleppo_bot"][n - 1], status="running", created=T(700), cashier_user=["cashier_damascus", "cashier_aleppo"][n - 1],
                 syp_rate=13250.0, rate_sell=13250.0, rate_buy=13100.0, min_deposit=10, max_deposit=5000, min_withdraw=50,
                 max_withdraw=5000, withdraw_fee=5, shamcash_secret1="", shamcash_secret2="", shamcash_secret3="",
                 agent_base_url="https://agents.example.com", agent_username="agent_demo", agent_password="x", agent_currency="NPS100", auto_transfer=True,

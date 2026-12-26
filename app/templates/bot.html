@@ -25,9 +25,18 @@
 {% if request.query_params.get('created') %}<div class="notice ok"><svg class="icon"><use href="#i-check"/></svg><div>تم إنشاء البوت.{% if not new_cashier %} كلمة مرور الكاشير لا تظهر مرة ثانية. إذا لم تنسخها، أنشئ كلمة جديدة من قسم «التشغيل والكاشير» في الأسفل.{% endif %}</div></div>{% endif %}
 {% if new_cashier %}
 <div class="notice warn"><svg class="icon"><use href="#i-alert"/></svg>
-  <div>حساب الكاشير: <b>{{ new_cashier.user }}</b> / <b class="mono">{{ new_cashier.password }}</b><br>انسخ كلمة المرور الآن — لن تظهر مرة أخرى.</div>
+  <div>حساب الكاشير: <b>{{ new_cashier.user }}</b> / <b class="mono">{{ new_cashier.password }}</b><br>انسخ كلمة المرور الآن — لن تظهر مرة أخرى.
+    <p class="row-gap"><button type="button" class="sm" data-copy="لوحة الكاشير: {origin}/login
+اسم الدخول: {{ new_cashier.user }}
+كلمة المرور: {{ new_cashier.password }}{% if bot.tg_name %}
+رابط البوت للاعبين: https://t.me/{{ bot.tg_name }}{% endif %}">نسخ كل البيانات للكاشير</button></p></div>
 </div>
 {% endif %}
+
+<section class="card" style="margin-bottom:16px">
+  <div class="card-head" data-tour="bot-link"><div><h2>رابط البوت</h2><p>أرسله للاعبين. يراه الكاشير أيضاً في صفحته الرئيسية.</p></div></div>
+  {% with b = bot %}{% include "_bot_link.html" %}{% endwith %}
+</section>
 
 {% set players = (bot.players or {}).values()|list %}
 <div class="kpis">
