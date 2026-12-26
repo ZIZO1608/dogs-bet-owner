@@ -91,7 +91,11 @@ bot in Telegram, the owner confirms there, and the panel reads the new bot's tok
 At the bottom of each bot's page the owner can rename it, replace its token, restart it, give its cashier a new
 password (this signs the cashier out everywhere) and delete it. Deleted bots are kept in `/app/data/deleted_bots.json`.
 
-ShamCash secrets and API key on the ShamCash page are used by every bot that has none of its own.
+There is one ShamCash account for every bot and cashier, set on the ShamCash page. Bots that still had their own values from
+an older version move to it at startup; if theirs was a different account, the page lists it until the owner saves.
+
+One cashier can run several bots with one login: pick them when creating a bot, or change a bot's cashier on its page. Only
+the owner creates bots. A cashier left without any bot loses the account.
 
 Times are Syria time (`Asia/Damascus`). Set `PANEL_TZ` to change that.
 

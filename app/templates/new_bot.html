@@ -17,18 +17,39 @@
       <label for="n-name">اسم البوت</label><input id="n-name" name="name" value="{{ form.name }}" required maxlength="64" placeholder="Dogs Bet 1">
       <label for="n-token">{{ 'Bot token (اختياري)' if auto else 'Bot token' }}</label><input id="n-token" data-tour="new-token" name="token" {{ '' if auto else 'required' }} class="mono" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="{{ 'اتركه فارغاً للإنشاء التلقائي' if auto else '123456:ABC...' }}" autocomplete="off">
       {% if auto %}<p class="hint">الصق توكناً فقط إذا كان عندك بوت جاهز من <bdi dir="ltr">@BotFather</bdi>.</p>{% endif %}
-      <div class="card-head row-gap"><div><h2>الكاشير</h2><p>اتركه فارغاً لنولّد اسماً وكلمة مرور قوية تلقائياً.</p></div></div>
-      <label for="n-cu">اسم الكاشير</label><input id="n-cu" name="cashier_user" value="{{ form.cashier_user }}" autocapitalize="none" placeholder="اختياري" autocomplete="off">
-      <label for="n-cp">كلمة مرور الكاشير</label><input id="n-cp" name="cashier_pass" type="password" minlength="8" placeholder="8 أحرف على الأقل" autocomplete="new-password">
-      <label class="check" data-tour="new-cashier"><input type="checkbox" name="generate" value="1"> توليد كاشير تلقائي</label>
     </section>
     <section class="card">
-      <div class="card-head"><div><h2>ShamCash لهذا البوت</h2><p>تظهر للاعب عند الشحن. يمكن تعديلها لاحقاً.</p></div></div>
-      <label for="n-s1">Secret 1</label><input id="n-s1" name="shamcash_secret1" value="{{ form.shamcash_secret1 }}" class="mono" autocomplete="off" spellcheck="false">
-      <label for="n-s2">Secret 2</label><input id="n-s2" name="shamcash_secret2" value="{{ form.shamcash_secret2 }}" class="mono" autocomplete="off" spellcheck="false">
-      <label for="n-s3">Secret 3</label><input id="n-s3" name="shamcash_secret3" value="{{ form.shamcash_secret3 }}" class="mono" autocomplete="off" spellcheck="false">
+      <div class="card-head"><div><h2>الكاشير</h2><p>يمكن لكاشير واحد أن يعمل على عدة بوتات.</p></div></div>
+      <div data-tour="new-cashier">
+      {% if cashiers %}
+      <label for="n-same">من يدير هذا البوت؟</label>
+      <select id="n-same" name="same_cashier">
+        <option value="">كاشير جديد</option>
+        {% for user, names in cashiers %}<option value="{{ user }}" {{ 'selected' if user == form.same_cashier }}>{{ user }}{% if names %} — {{ names|join('، ') }}{% endif %}</option>{% endfor %}
+      </select>
+      <p class="hint" id="n-same-hint" hidden>يدخل بكلمة مروره الحالية ويجد البوت الجديد مع بوتاته.</p>
+      {% endif %}
+      <div id="n-new" class="row-gap">
+        <label class="check"><input type="checkbox" name="generate" value="1"> توليد كاشير تلقائي</label>
+        <label for="n-cu">اسم الكاشير</label><input id="n-cu" name="cashier_user" value="{{ form.cashier_user }}" autocapitalize="none" placeholder="اختياري" autocomplete="off">
+        <label for="n-cp">كلمة مرور الكاشير</label><input id="n-cp" name="cashier_pass" type="password" minlength="8" placeholder="8 أحرف على الأقل" autocomplete="new-password">
+        <p class="hint">اترك الاسم فارغاً لنولّد اسماً وكلمة مرور قوية تلقائياً.</p>
+      </div>
+      </div>
+      <p class="hint">الدفع على ShamCash واحد لكل البوتات، من <a class="link" href="/settings">صفحة ShamCash</a>.</p>
     </section>
   </div>
   <div class="form-foot row-gap"><button type="submit" data-tour="new-save">إنشاء وتشغيل</button><a class="btn ghost" href="/bots">إلغاء</a></div>
 </form>
+{% if cashiers %}<script>
+(function () {
+  var pick = document.getElementById("n-same"), fresh = document.getElementById("n-new"), hint = document.getElementById("n-same-hint");
+  function show() {
+    var same = !!pick.value;
+    fresh.hidden = same; hint.hidden = !same;
+    fresh.querySelectorAll("input").forEach(function (i) { i.disabled = same; });
+  }
+  pick.addEventListener("change", show); show();
+})();
+</script>{% endif %}
 {% endblock %}

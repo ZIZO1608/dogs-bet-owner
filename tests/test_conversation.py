@@ -45,14 +45,15 @@ def tg(monkeypatch):
     """say(text) sends a message as player 7 and returns the bot's last answer to them."""
     session = FakeTelegram()
     bot = Bot("42:TEST", session=session, default=DefaultBotProperties(parse_mode="HTML"))
-    info = _bot(min_deposit=5, max_deposit=1000, shamcash_secret1="PAY-HERE")
+    info = _bot(min_deposit=5, max_deposit=1000, )
+    monkeypatch.setitem(main.SETTINGS, "shamcash_secret1", "PAY-HERE")
     info["players"]["7"]["name"] = "<b>Ali"
     monkeypatch.setitem(runner._bots, "b1", bot)
     monkeypatch.setitem(main.SETTINGS, "owner_telegram_id", str(OWNER))
     runner.bind(main.BOTS, main.SETTINGS)
     runner._states.clear()
     runner.STATES.unlink(missing_ok=True)
-    monkeypatch.setattr(runner, "verify_shamcash", lambda i, tx: {"ok": True, "amount": 130000, "currency": "SYP"})
+    monkeypatch.setattr(runner, "verify_shamcash", lambda tx: {"ok": True, "amount": 130000, "currency": "SYP"})
 
     class Tg:
         def __init__(self):
