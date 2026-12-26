@@ -21,7 +21,7 @@
       {% for b in bots %}
       {% set st = b.status or 'saved' %}
       <tr>
-        <td class="primary" data-label="الاسم">{% if is_owner %}<a href="/bots/{{ b.id }}">{{ b.name }}</a>{% else %}{{ b.name }}{% endif %}</td>
+        <td class="primary" data-label="الاسم">{% if is_owner %}<a href="/bots/{{ b.id }}">{{ b.name }}</a>{% else %}{{ b.name }}{% endif %}{% if b.tg_name %}<span class="meta"><a class="link" dir="ltr" href="https://t.me/{{ b.tg_name }}" target="_blank" rel="noopener">t.me/{{ b.tg_name }}</a></span>{% endif %}</td>
         <td data-label="الحالة" data-tour="bots-status">{% set bs = bot_status(st) %}<span class="pill {{ bs[1] }}" {% if is_owner %}title="{{ st }}"{% endif %}>{{ bs[0] }}</span></td>
         <td class="n" data-label="اللاعبين">{{ (b.players or {})|length }}</td>
         <td data-label="الكاشير">{{ b.cashier_user or '—' }}</td>

@@ -1195,6 +1195,10 @@ async def start_bot(bot_id: str, info: dict) -> None:
     async def run():
         try:
             info["status"] = "running"
+            name = (await bot.me()).username or ""  # its link is shown in the panel; it can change in BotFather
+            if info.get("tg_name") != name:
+                info["tg_name"] = name
+                save_bots(_store)
             await dp.start_polling(bot, handle_signals=False)
         except asyncio.CancelledError:
             raise

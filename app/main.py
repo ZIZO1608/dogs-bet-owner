@@ -604,7 +604,7 @@ async def home(request: Request):
         return RedirectResponse("/login")
     if role_of(user) in ("owner", "sub"):
         return page(request, "dashboard.html", "home", settings=SETTINGS, d=owner_dashboard())
-    return page(request, "dashboard.html", "home", settings=SETTINGS, cd=cashier_dashboard(user))
+    return page(request, "dashboard.html", "home", settings=SETTINGS, cd=cashier_dashboard(user), my_bots=bots_of(user))
 
 
 @app.get("/health")
@@ -729,6 +729,7 @@ async def add_bot(fields: dict, token: str) -> None:
         "id": bot_id,
         "name": fields["name"],
         "token": token,
+        "tg_name": fields.get("tg_name") or "",
         "cashier_user": user,
         "created": now_local().strftime("%Y-%m-%d %H:%M"),
         "status": "starting",
@@ -942,6 +943,8 @@ async def save_bot_identity(request: Request, bot_id: str, name: str = Form(""),
     if name:
         info["name"] = name
     if token:  # an empty box means "keep the current one"
+        if token != info.get("token"):
+            info["tg_name"] = ""  # another bot: its link comes when it starts
         info["token"] = token
     await start_bot(bot_id, info)
     save_bots(BOTS)
