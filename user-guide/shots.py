@@ -52,9 +52,12 @@ config("setup", 8202, *OWNER, TALL, [
     S("ident", "/bots/b1", card("الاسم والتوكن"), callouts=co(name="#m-name", token="#m-token", save="button:has-text('حفظ وإعادة تشغيل')")),
     S("run", "/bots/b1", card("التشغيل والكاشير"), callouts=co(re="button:has-text('إعادة تشغيل البوت')", pw="button:has-text('كلمة مرور جديدة للكاشير')")),
     S("delete", "/bots/b1", ".danger-zone", callouts=co(owed=".danger-zone .notice", name="#m-del", rm=".danger-zone button")),
-    S("new-bot", "/bots/new", "form section.card", [fill("#n-name", "Dogs Bet حمص"), fill("#n-token", "123456789:AAExample-Token-From-BotFather"), {"check": "input[name=generate]"}],
+    S("main-bot", "/bots", "#main-bot", [fill("#m-token", "123456789:AAExample-Token-From-BotFather")], co(token="#m-token", save="#main-bot button:has-text('ربط البوت الرئيسي')")),
+    S("main-ok", None, "#main-bot", [{"click": "#main-bot button:has-text('ربط البوت الرئيسي')"}, {"wait_for": "#main-bot .notice.ok"}], co(ok="#main-bot .pill")),
+    S("new-bot", "/bots/new", "form section.card", [fill("#n-name", "Dogs Bet حمص"), {"check": "input[name=generate]"}],
       co(name="#n-name", token="#n-token", gen="label.check")),
-    S("new-cash", None, ".notice.warn", [{"click": "button:has-text('إنشاء وتشغيل')"}, {"wait_for": ".notice.warn"}, {"eval": "document.querySelector('.notice b.mono').textContent='Xk7-demo-Pw3q'"}]),
+    S("new-wait", None, "section.card", [{"click": "button:has-text('إنشاء وتشغيل')"}, {"wait_for": ".steps"}], co(open="a:has-text('فتح تيليجرام')")),
+    S("new-cash", None, ".notice.warn", [{"eval": "fetch('/demo-created',{method:'POST'})"}, {"wait_for": ".notice.warn"}, {"eval": "document.querySelector('.notice b.mono').textContent='Xk7-demo-Pw3q'"}]),
     *[S(f"chat-{n}", f"/demo-chat/{n}", "#chat", clip_padding=0) for n in ("start", "account", "deposit", "withdraw", "alerts")],
 ])
 PHONE = {"width": 390, "height": 800}
