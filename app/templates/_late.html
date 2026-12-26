@@ -1,0 +1,3 @@
+{# Shown when someone else had already decided the request. #}
+{% set late = request.query_params.get('late') %}
+{% if late %}<div class="notice warn" role="alert"><svg class="icon"><use href="#i-alert"/></svg><div>لم يتغيّر شيء: هذا الطلب {% if late != '1' %}قرّر بشأنه <b><bdi>{{ late }}</bdi></b>{% else %}تم القرار بشأنه{% endif %} من قبل.</div></div>{% endif %}

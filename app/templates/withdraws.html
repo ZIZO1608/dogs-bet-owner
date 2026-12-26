@@ -13,6 +13,7 @@
   {% endif %}
 </div>
 
+{% include "_late.html" %}
 <div class="toolbar">
   <nav class="tabs" data-tour="wd-tabs" aria-label="فلترة">
     {% for key, label in [('pending', 'معلّق'), ('paid', 'مدفوع'), ('rejected', 'مرفوض'), ('all', 'الكل')] %}
@@ -51,7 +52,7 @@
               <button type="submit" class="danger sm" data-confirm="رفض السحب وإرجاع {{ "{:,.2f}".format((w.amount or 0)|float) }}$ لرصيد اللاعب؟">رفض وإرجاع</button>
             </form>
           </div>
-          {% elif w.decided_at %}<span class="meta">{{ w.decided_at|when }}</span>{% endif %}
+          {% elif w.decided_at %}<span class="meta">{{ w.decided_at|when }}{% if w.by %} · <bdi>{{ w.by }}</bdi>{% endif %}</span>{% endif %}
         </td>
       </tr>
       {% else %}

@@ -72,7 +72,10 @@ config("desk", 8203, *OWNER, {"width": 1280, "height": 800}, [
     S("home-desk", "/", callouts=co(nav=".nav", kpi=".kpis", todo=".notice", out=".logout")),
 ], mobile=False, hide_bars=False)
 config("cash", 8204, "cashier_damascus", "demo-cash-1", TALL, [
-    S("c-home", "/", ".kpis", callouts=co(today=".kpis .kpi:nth-child(1)", wait=".kpis .kpi:nth-child(2)")),
+    S("c-home", "/", ".kpis", callouts=co(dep=".kpis .kpi:nth-child(1)", wd=".kpis .kpi:nth-child(2)", today=".kpis .kpi:nth-child(3)", wait=".kpis .kpi:nth-child(4)")),
+    S("c-dep", "/deposits", dep("lina_sy"), callouts=co(credit=f"{dep('lina_sy')} >> td[data-label='سيُضاف']", check=f"{dep('lina_sy')} >> .pill", yes=btn(dep("lina_sy"), "قبول"), no=btn(dep("lina_sy"), "رفض"))),
+    S("c-wd", "/withdraws", W1, callouts=co(net=f"{W1} >> td[data-label='ادفع له']", dest=f"{W1} >> td[data-label='إلى حساب']", paid=btn(W1, "تم الدفع"), no=btn(W1, "رفض وإرجاع"))),
+    S("c-support", "/support", "main .card .msg:first-of-type", [fill(".msg-form input", "تم التحقق، سيصلك الرصيد خلال دقائق.")], co(reply=".msg-form input", send=".msg-form button")),
     S("c-form", "/deposits", card("تسجيل شحن يدوي"), [fill("#f-player", "hassan_m"), fill("#f-amount", "75"), fill("#f-tx", "55204810"), fill("#f-note", "دفع في المكتب")],
       co(player="#f-player", amount="#f-amount", cur="#f-cur", tx="#f-tx", save="form button:has-text('تسجيل الشحن')")),
     S("c-list", "/deposits", card("سجل شحناتي")),
