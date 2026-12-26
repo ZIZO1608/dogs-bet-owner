@@ -6,6 +6,7 @@ import json
 import logging
 import math
 import os
+import re
 import secrets
 import time
 import urllib.error
@@ -61,6 +62,7 @@ log = logging.getLogger("dogs.panel")
 
 SETTINGS_FILE = DATA / "settings.json"
 CASHIERS_FILE = DATA / "cashiers.json"
+SUBS_FILE = DATA / "sub_owners.json"
 SECRET_KEY_FILE = DATA / "secret_key.txt"
 OWNER_PASSWORD_FILE = DATA / "owner_password.txt"
 
@@ -219,6 +221,17 @@ bind(BOTS, SETTINGS)
 # Cashiers: {username: {"password_hash": ..., "name": ...}} — only hashes are stored.
 CASHIERS: dict[str, dict] = _read_json(CASHIERS_FILE, {})
 
+# Sub-owners: {username: {"password_hash", "can": [...], "created", "reset_at"}}. They see every bot's work and change
+# only what the owner ticked. Bots, tokens, ShamCash, the platform login and this list are never theirs.
+SUBS: dict[str, dict] = _read_json(SUBS_FILE, {})
+PERMISSIONS = {
+    "requests": ("قبول الشحن ودفع السحب", "ويرد على رسائل الدعم."),
+    "coupons": ("الكوبونات", "يضيف كوبونات ويوقفها ويحذفها. الكوبون يعطي اللاعبين رصيداً حقيقياً."),
+    "prices": ("الأسعار والحدود", "يختار سعر البيع أو الشراء، ويغيّر الحدود ورسوم السحب لكل البوتات."),
+    "players": ("أرصدة اللاعبين", "يضيف رصيداً أو يخصمه، ويوقف لاعباً."),
+}
+SUB_NAME = re.compile(r"[A-Za-z0-9_.-]{3,32}")
+
 
 def _migrate_cashiers() -> None:
     """Older versions kept cashiers only in memory and stored plain passwords inside bots.json."""
@@ -272,15 +285,26 @@ def role_of(user: str | None) -> str | None:
         return "owner"
     if user in CASHIERS:
         return "cashier"
+    if user in SUBS:
+        return "sub"
     return None
+
+
+def can(user: str | None, permission: str) -> bool:
+    """May this person change it? A cashier decides requests only, and only for their own bot (see require_bot)."""
+    role = role_of(user)
+    if role == "sub":
+        return permission in SUBS[user].get("can", [])
+    return role == "owner" or (role == "cashier" and permission == "requests")
 
 
 def require_login(request: Request):
     user = get_user(request)
     if not user or not role_of(user):
         return None
-    # A password reset signs the cashier out everywhere.
-    if user in CASHIERS and request.session.get("at", 0) < CASHIERS[user].get("reset_at", 0):
+    # A password reset signs the person out everywhere.
+    account = CASHIERS.get(user) or SUBS.get(user) or {}
+    if request.session.get("at", 0) < account.get("reset_at", 0):
         return None
     return user
 
@@ -290,10 +314,22 @@ def require_owner(request: Request):
     return user if user and role_of(user) == "owner" else None
 
 
+def require_manager(request: Request):
+    """The owner or a sub-owner: may look at the work of every bot."""
+    user = require_login(request)
+    return user if user and role_of(user) in ("owner", "sub") else None
+
+
+def require_can(request: Request, permission: str):
+    """The owner, or a sub-owner with this permission. Never a cashier."""
+    user = require_manager(request)
+    return user if user and can(user, permission) else None
+
+
 def bots_of(user: str | None) -> list[dict]:
-    """The owner works with every bot, a cashier only with the bots they are the cashier of."""
+    """The owner and sub-owners see every bot, a cashier only the bots they are the cashier of."""
     role = role_of(user)
-    if role == "owner":
+    if role in ("owner", "sub"):
         return list(BOTS.values())
     return [bot for bot in BOTS.values() if role == "cashier" and bot.get("cashier_user") == user]
 
@@ -302,7 +338,7 @@ def require_bot(request: Request, bot_id: str) -> tuple[str | None, dict | None]
     """(user, bot) if this person may handle the bot's requests, else (None, None)."""
     user = require_login(request)
     info = BOTS.get(bot_id)
-    if user and info and (role_of(user) == "owner" or info.get("cashier_user") == user):
+    if user and info and can(user, "requests") and any(bot is info for bot in bots_of(user)):
         return user, info
     return None, None
 
@@ -362,20 +398,22 @@ def _waiting_support(user: str | None) -> int:
 def nav_counts(user: str | None) -> dict:
     """What waits for this person's decision."""
     deps = sum(1 for _, r in _bot_deposits_of(user) if r.get("status") in APPROVABLE)
-    if role_of(user) == "owner":
+    if role_of(user) in ("owner", "sub"):
         deps += sum(1 for r in load_deposits() if r.get("status") == "pending")
     return {"deposits": deps, "withdraws": sum(1 for _, r in _withdraws_of(user) if r.get("status") == "pending"),
             "support": _waiting_support(user)}
 
 
 def page(request: Request, name: str, active: str, status_code: int = 200, **extra):
-    user = get_user(request)
+    user = require_login(request)
     role = role_of(user)
     ctx = {
         "request": request,
         "user": user,
         "role": role,
         "is_owner": role == "owner",
+        "is_manager": role in ("owner", "sub"),
+        "can": {key: can(user, key) for key in PERMISSIONS},
         "active": active,
         "counts": nav_counts(user) if role else {"deposits": 0, "withdraws": 0, "support": 0},
         "rate": SETTINGS.get("syp_rate"),
@@ -563,7 +601,7 @@ async def home(request: Request):
     user = require_login(request)
     if not user:
         return RedirectResponse("/login")
-    if role_of(user) == "owner":
+    if role_of(user) in ("owner", "sub"):
         return page(request, "dashboard.html", "home", settings=SETTINGS, d=owner_dashboard())
     return page(request, "dashboard.html", "home", settings=SETTINGS, cd=cashier_dashboard(user))
 
@@ -591,6 +629,8 @@ async def login(request: Request, username: str = Form(...), password: str = For
         ok = hmac.compare_digest(OWNERS[username].encode(), password.encode())
     elif username in CASHIERS:
         ok = check_password(password, CASHIERS[username].get("password_hash", ""))
+    elif username in SUBS:
+        ok = check_password(password, SUBS[username].get("password_hash", ""))
     if ok:
         _FAILS.pop(ip, None)
         request.session.clear()
@@ -609,7 +649,7 @@ async def logout(request: Request):
 
 @app.get("/bots", response_class=HTMLResponse)
 async def bots_page(request: Request):
-    if not require_owner(request):
+    if not require_manager(request):
         return RedirectResponse("/")
     return page(request, "bots.html", "bots", bots=list(BOTS.values()))
 
@@ -654,7 +694,7 @@ async def create_bot(
         return again("التوكن غير صحيح. انسخه كاملاً من @BotFather، مثل 123456:ABC-xyz")
     if _token_in_use(token):
         return again("هذا التوكن مستخدم في بوت آخر.")
-    if cashier_user in OWNERS or cashier_user in CASHIERS or maker.cashier_reserved(cashier_user):
+    if role_of(cashier_user) or maker.cashier_reserved(cashier_user):
         return again("اسم الكاشير مستخدم أو محجوز")
     if len(cashier_pass) < 8:
         return again("كلمة مرور الكاشير 8 أحرف على الأقل")
@@ -680,7 +720,7 @@ async def add_bot(fields: dict, token: str) -> None:
     if bot_by_number(token.split(":")[0]):
         return
     bot_id, user = fields["id"], fields["cashier_user"]
-    if user in CASHIERS and CASHIERS[user].get("password_hash") != fields["password_hash"]:  # taken while Telegram was creating the bot: never replace someone's password
+    if user in SUBS or user in CASHIERS and CASHIERS[user].get("password_hash") != fields["password_hash"]:  # taken while Telegram was creating the bot: never replace someone's password
         user = fields["cashier_user"] = f"{user}_{bot_id[:4]}"
     CASHIERS[user] = {"password_hash": fields["password_hash"], "name": fields["name"]}
     _write_json(CASHIERS_FILE, CASHIERS)
@@ -1146,7 +1186,7 @@ async def reply_support(request: Request, bot_id: str, message_id: str, text: st
 
 @app.get("/support", response_class=HTMLResponse)
 async def support_page(request: Request):
-    """The cashier's place for support messages. The owner answers on each bot's page."""
+    """Support messages for cashiers and sub-owners. The owner answers on each bot's page."""
     user = require_login(request)
     if not user or role_of(user) == "owner":
         return RedirectResponse("/bots" if user else "/login")
@@ -1155,8 +1195,7 @@ async def support_page(request: Request):
 
 @app.get("/offers", response_class=HTMLResponse)
 async def offers_page(request: Request):
-    user = require_owner(request)
-    if not user:
+    if not require_manager(request):
         return RedirectResponse("/")
     return page(request, "offers.html", "offers", offers=load_offers())
 
@@ -1171,7 +1210,7 @@ async def create_offer(
     max_uses: int = Form(100),
     note: str = Form(""),
 ):
-    user = require_owner(request)
+    user = require_can(request, "coupons")
     if not user:
         return RedirectResponse("/")
     offers = load_offers()
@@ -1201,7 +1240,7 @@ async def create_offer(
 
 @app.post("/offers/{offer_id}/toggle")
 async def toggle_offer(request: Request, offer_id: str):
-    user = require_owner(request)
+    user = require_can(request, "coupons")
     if not user:
         return RedirectResponse("/")
     offers = load_offers()
@@ -1214,7 +1253,7 @@ async def toggle_offer(request: Request, offer_id: str):
 
 @app.post("/offers/{offer_id}/delete")
 async def delete_offer(request: Request, offer_id: str):
-    user = require_owner(request)
+    user = require_can(request, "coupons")
     if not user:
         return RedirectResponse("/")
     save_offers([o for o in load_offers() if o["id"] != offer_id])
@@ -1228,7 +1267,7 @@ async def deposits_page(request: Request):
         return RedirectResponse("/login")
     rows = load_deposits()
     bot_rows = []
-    if role_of(user) != "owner":
+    if role_of(user) == "cashier":
         rows = [d for d in rows if d.get("cashier") == user]
     status = request.query_params.get("status", "open")
     for bot, row in _bot_deposits_of(user):
@@ -1252,6 +1291,8 @@ async def add_deposit(
     user = require_login(request)
     if not user:
         return RedirectResponse("/login")
+    if not can(user, "requests"):
+        return RedirectResponse("/", status_code=303)
     tx = tx_id.strip()
     if not tx or not player.strip() or not math.isfinite(amount) or amount <= 0:
         return RedirectResponse("/deposits?bad=1", status_code=303)
@@ -1274,14 +1315,21 @@ async def add_deposit(
     return RedirectResponse("/deposits?saved=1", status_code=303)
 
 
+def _may_decide_manual(user: str, row: dict | None) -> bool:
+    """Once only, and nobody but the owner decides an entry they recorded themselves."""
+    return bool(row) and row.get("status") == "pending" and (role_of(user) == "owner" or row.get("cashier") != user)
+
+
 @app.post("/deposits/{deposit_id}/approve")
 async def approve_deposit(request: Request, deposit_id: str):
-    if not require_owner(request):
-        return RedirectResponse("/")
+    user = require_can(request, "requests")
+    if not user:
+        return RedirectResponse("/", status_code=303)
     rows = load_deposits()
     row = _find(rows, deposit_id)
-    if row and row.get("status") == "pending":
+    if _may_decide_manual(user, row):
         row["status"] = "approved"
+        row["by"] = user
         row["approved_at"] = now_local().strftime("%Y-%m-%d %H:%M")
         save_deposits(rows)
         telegram_id, bot_id = row.get("telegram_id"), row.get("bot_id")
@@ -1292,19 +1340,21 @@ async def approve_deposit(request: Request, deposit_id: str):
 
 @app.post("/deposits/{deposit_id}/reject")
 async def reject_deposit(request: Request, deposit_id: str):
-    if not require_owner(request):
-        return RedirectResponse("/")
+    user = require_can(request, "requests")
+    if not user:
+        return RedirectResponse("/", status_code=303)
     rows = load_deposits()
     row = _find(rows, deposit_id)
-    if row and row.get("status") == "pending":  # an approved deposit can't be flipped to rejected
+    if _may_decide_manual(user, row):  # an approved deposit can't be flipped to rejected
         row["status"] = "rejected"
+        row["by"] = user
         save_deposits(rows)
     return RedirectResponse("/deposits", status_code=303)
 
 
 @app.get("/prices", response_class=HTMLResponse)
 async def prices_page(request: Request):
-    if not require_owner(request):
+    if not require_manager(request):
         return RedirectResponse("/", status_code=303)
     return page(request, "prices.html", "prices", settings=SETTINGS)
 
@@ -1337,7 +1387,7 @@ def fetch_market_rate() -> dict:
 @app.post("/prices/refresh")
 async def refresh_prices(request: Request, side: str = Form("sell")):
     side = "buy" if side == "buy" else "sell"
-    if not require_owner(request):
+    if not require_can(request, "prices"):
         return RedirectResponse("/", status_code=303)
     try:
         data = await asyncio.to_thread(fetch_market_rate)
@@ -1356,7 +1406,8 @@ async def save_prices(
     max_withdraw: float = Form(133000),
     withdraw_fee: float = Form(15),
 ):
-    if not require_owner(request):
+    user = require_can(request, "prices")
+    if not user:
         return RedirectResponse("/", status_code=303)
     if not _limits_ok(min_deposit, max_deposit, min_withdraw, max_withdraw, withdraw_fee):
         return RedirectResponse("/prices?bad=1", status_code=303)
@@ -1366,6 +1417,8 @@ async def save_prices(
         "min_withdraw": min_withdraw,
         "max_withdraw": max_withdraw,
         "withdraw_fee": withdraw_fee,
+        "limits_by": user,
+        "limits_at": now_local().strftime("%Y-%m-%d %H:%M"),
     })
     save_settings_file()
     for info in BOTS.values():
@@ -1424,9 +1477,61 @@ async def save_owner_telegram(request: Request, owner_telegram_id: str = Form(""
     return RedirectResponse(f"/settings?owner={'missed' if missed or not BOTS else 'ok'}#owner", status_code=303)
 
 
+# ── Sub-owners (owner only) ──
+
+
+def _save_subs() -> None:
+    _write_json(SUBS_FILE, SUBS)
+
+
+@app.get("/team", response_class=HTMLResponse)
+async def team_page(request: Request):
+    if not require_owner(request):
+        return RedirectResponse("/")
+    return page(request, "team.html", "team", subs=SUBS, permissions=PERMISSIONS,
+                new_sub=request.session.pop("new_sub", None))
+
+
+@app.post("/team")
+async def add_sub(request: Request, username: str = Form(""), can: list[str] = Form([])):
+    if not require_owner(request):
+        return RedirectResponse("/", status_code=303)
+    name = username.strip()
+    taken = {n.lower() for n in (*OWNERS, *CASHIERS, *SUBS)}
+    # "cashier..." is kept for the cashiers the panel names by itself.
+    if not SUB_NAME.fullmatch(name) or name.lower().startswith("cashier"):
+        return RedirectResponse("/team?err=name", status_code=303)
+    if name.lower() in taken or maker.cashier_reserved(name):
+        return RedirectResponse("/team?err=taken", status_code=303)
+    password = secrets.token_urlsafe(9)
+    SUBS[name] = {"password_hash": hash_password(password), "can": [p for p in PERMISSIONS if p in can],
+                  "created": now_local().strftime("%Y-%m-%d %H:%M"), "reset_at": time.time()}
+    _save_subs()
+    request.session["new_sub"] = {"user": name, "password": password}  # shown once
+    return RedirectResponse("/team", status_code=303)
+
+
+@app.post("/team/{name}/{action}")
+async def change_sub(request: Request, name: str, action: str, can: list[str] = Form([])):
+    if not require_owner(request):
+        return RedirectResponse("/", status_code=303)
+    if name not in SUBS or action not in ("save", "reset", "delete"):
+        return RedirectResponse("/team", status_code=303)
+    if action == "save":  # checked on every request, so it applies at once
+        SUBS[name]["can"] = [p for p in PERMISSIONS if p in can]
+    elif action == "reset":
+        password = secrets.token_urlsafe(9)
+        SUBS[name].update(password_hash=hash_password(password), reset_at=time.time())
+        request.session["new_sub"] = {"user": name, "password": password}
+    else:
+        SUBS.pop(name)
+    _save_subs()
+    return RedirectResponse("/team" + {"save": "?saved=1", "delete": "?deleted=1"}.get(action, ""), status_code=303)
+
+
 @app.get("/users", response_class=HTMLResponse)
 async def users_page(request: Request):
-    """Cashiers can look up their bot's players; only the owner changes a balance or stops a player."""
+    """Cashiers can look up their bot's players; changing a balance or stopping a player needs "players"."""
     user = require_login(request)
     if not user:
         return RedirectResponse("/login")
@@ -1466,7 +1571,7 @@ def _player_or_none(bot_id: str, telegram_id: str):
 @app.post("/players/{bot_id}/{telegram_id}/adjust")
 async def adjust_player(request: Request, bot_id: str, telegram_id: str,
                         amount: float = Form(...), reason: str = Form(""), next: str = Form("")):
-    user = require_owner(request)
+    user = require_can(request, "players")
     if not user:
         return RedirectResponse("/")
     back = _safe_next(next, "/users")
@@ -1494,7 +1599,7 @@ async def adjust_player(request: Request, bot_id: str, telegram_id: str,
 
 @app.post("/players/{bot_id}/{telegram_id}/ban")
 async def toggle_ban(request: Request, bot_id: str, telegram_id: str, next: str = Form("")):
-    if not require_owner(request):
+    if not require_can(request, "players"):
         return RedirectResponse("/")
     _info, player = _player_or_none(bot_id, telegram_id)
     if player is not None:

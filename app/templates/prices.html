@@ -18,15 +18,16 @@
     <div class="kpi-value">{{ settings.syp_rate|num }}<small>ل.س لكل 1 USD</small></div>
     <p>بيع <b>{{ (settings.rate_sell or settings.syp_rate)|num }}</b> · شراء <b>{{ settings.rate_buy|num if settings.rate_buy else '—' }}</b> · المستخدم: <b>{{ 'الشراء' if settings.rate_side == 'buy' else 'البيع' }}</b></p>
     <p>آخر تحديث: {% if settings.rate_updated %}{{ settings.rate_updated|when }}{% else %}لم يتم بعد{% endif %}</p>
-    <form method="post" action="/prices/refresh" class="form-foot row-gap" data-tour="pr-side">
+    {% if can.prices %}<form method="post" action="/prices/refresh" class="form-foot row-gap" data-tour="pr-side">
       <button {% if settings.rate_side == 'buy' %}class="ghost"{% endif %} type="submit" name="side" value="sell">استخدم سعر البيع</button>
       <button {% if settings.rate_side != 'buy' %}class="ghost"{% endif %} type="submit" name="side" value="buy">استخدم سعر الشراء</button>
-    </form>
+    </form>{% endif %}
   </section>
 
   <section class="card">
     <div class="card-head"><div><h2>الحدود والرسوم</h2><p>بالدولار</p></div></div>
     <form method="post" action="/prices">
+      <fieldset {{ 'disabled' if not can.prices }}>
       <div class="form-grid two" data-tour="pr-limits">
         <div class="field"><label for="p-mind">أدنى شحن</label><input id="p-mind" name="min_deposit" type="number" step="0.01" min="0" inputmode="decimal" required value="{{ settings.min_deposit }}"></div>
         <div class="field"><label for="p-maxd">أعلى شحن</label><input id="p-maxd" name="max_deposit" type="number" step="0.01" min="0" inputmode="decimal" required value="{{ settings.max_deposit }}"></div>
@@ -34,7 +35,9 @@
         <div class="field"><label for="p-maxw">أعلى سحب</label><input id="p-maxw" name="max_withdraw" type="number" step="0.01" min="0" inputmode="decimal" required value="{{ settings.max_withdraw }}"></div>
       </div>
       <label for="p-fee">رسوم السحب %</label><input id="p-fee" data-tour="pr-fee" name="withdraw_fee" type="number" step="0.01" min="0" inputmode="decimal" required value="{{ settings.withdraw_fee }}">
-      <div class="form-foot row-gap"><button type="submit" data-tour="pr-save">حفظ لكل البوتات</button></div>
+      {% if can.prices %}<div class="form-foot row-gap"><button type="submit" data-tour="pr-save">حفظ لكل البوتات</button></div>{% endif %}
+      </fieldset>
+      {% if settings.limits_by %}<p class="hint">آخر حفظ: <bdi>{{ settings.limits_by }}</bdi> · {{ settings.limits_at|when }}</p>{% endif %}
     </form>
   </section>
 </div>

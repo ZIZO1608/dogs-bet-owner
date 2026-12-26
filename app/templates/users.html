@@ -45,7 +45,7 @@
         <td class="n" data-label="الحسابات">{{ (p.accounts or [])|length }}</td>
         <td data-label="الحالة">{% if p.banned %}<span class="pill bad">موقوف</span>{% else %}<span class="pill ok">نشط</span>{% endif %}</td>
         <td class="acts" data-label="">
-          {% if is_owner %}
+          {% if can.players %}
           <div class="actions">
             <details class="inline">
               <summary class="btn ghost sm" data-tour="pl-adjust">± تعديل الرصيد</summary>

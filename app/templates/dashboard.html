@@ -6,7 +6,7 @@
   <div>
     <p class="kicker">لوحة التحكم</p>
     <h1>أهلاً {{ user }} 👋</h1>
-    <p class="sub">{{ 'ملخص اليوم لكل البوتات.' if is_owner else 'ما ينتظر قرارك، وعملك اليوم.' }}</p>
+    <p class="sub">{{ 'ملخص اليوم لكل البوتات.' if is_manager else 'ما ينتظر قرارك، وعملك اليوم.' }}</p>
   </div>
   <div class="top-actions hide-phone">
     <span class="rate-chip">سعر الدولار <b>{{ settings.syp_rate|num }}</b> ل.س
@@ -14,12 +14,14 @@
   </div>
 </div>
 
+{% if is_manager %}
 {% if is_owner %}
 {% for b in d.per_bot if b.unclear %}
 <a class="notice warn" data-tour="home-alert" href="/bots/{{ b.bot.id }}#transfers"><svg class="icon"><use href="#i-alert"/></svg><span>تحويلات غير مؤكدة إلى المنصة (<b>{{ b.unclear }}</b>) في <bdi>{{ b.bot.name }}</bdi>. افحصها.</span></a>
 {% endfor %}
+{% endif %}
 {% for b in d.per_bot if b.support %}
-<a class="notice info" data-tour="home-alert" href="/bots/{{ b.bot.id }}#support"><svg class="icon"><use href="#i-chat"/></svg><span>رسائل دعم بانتظار الرد (<b>{{ b.support }}</b>) في <bdi>{{ b.bot.name }}</bdi></span></a>
+<a class="notice info" data-tour="home-alert" href="{{ '/bots/' ~ b.bot.id ~ '#support' if is_owner else '/support' }}"><svg class="icon"><use href="#i-chat"/></svg><span>رسائل دعم بانتظار الرد (<b>{{ b.support }}</b>) في <bdi>{{ b.bot.name }}</bdi></span></a>
 {% endfor %}
 <div class="kpis" data-tour="home-kpis">
   <div class="card kpi">
@@ -33,14 +35,14 @@
     <div class="kpi-foot">صافي ما تم دفعه</div>
   </div>
   <a class="card kpi {{ 'alert' if d.pending_total }}" href="{{ '/withdraws' if counts.withdraws and not counts.deposits else '/deposits' }}">
-    <div class="kpi-top">بانتظار قرارك <span class="kpi-ico brand"><svg class="icon"><use href="#i-clock"/></svg></span></div>
+    <div class="kpi-top">{{ 'بانتظار قرارك' if can.requests else 'بانتظار القرار' }} <span class="kpi-ico brand"><svg class="icon"><use href="#i-clock"/></svg></span></div>
     <div class="kpi-value">{{ d.pending_total }}</div>
     <div class="kpi-foot">{{ counts.deposits }} شحن · {{ counts.withdraws }} سحب</div>
   </a>
   <div class="card kpi">
     <div class="kpi-top">أرصدة اللاعبين <span class="kpi-ico warn"><svg class="icon"><use href="#i-wallet"/></svg></span></div>
     <div class="kpi-value">{{ money(d.balances) }}<small>USD</small></div>
-    <div class="kpi-foot">{{ d.players }} لاعب · مبلغ مستحق عليك</div>
+    <div class="kpi-foot">{{ d.players }} لاعب · {{ 'مبلغ مستحق عليك' if is_owner else 'مستحقة للاعبين' }}</div>
   </div>
 </div>
 
@@ -95,7 +97,7 @@
 <section class="card flush row-gap">
   <div class="card-head">
     <div><h2>البوتات</h2><p>نظرة على كل بوت</p></div>
-    <a class="btn ghost sm" href="/bots/new"><svg class="icon"><use href="#i-plus"/></svg>بوت جديد</a>
+    {% if is_owner %}<a class="btn ghost sm" href="/bots/new"><svg class="icon"><use href="#i-plus"/></svg>بوت جديد</a>{% endif %}
   </div>
   <div class="table-wrap">
     <table class="cards">
@@ -103,10 +105,10 @@
       <tbody>
       {% for b in d.per_bot %}
       <tr>
-        <td class="primary" data-label="البوت"><a href="/bots/{{ b.bot.id }}">{{ b.bot.name }}</a></td>
+        <td class="primary" data-label="البوت">{% if is_owner %}<a href="/bots/{{ b.bot.id }}">{{ b.bot.name }}</a>{% else %}{{ b.bot.name }}{% endif %}</td>
         <td data-label="الحالة">
           {% set st = b.bot.status or 'saved' %}
-          {% set bs = bot_status(st) %}<span class="pill {{ bs[1] }}" title="{{ st }}">{{ bs[0] }}</span>
+          {% set bs = bot_status(st) %}<span class="pill {{ bs[1] }}" {% if is_owner %}title="{{ st }}"{% endif %}>{{ bs[0] }}</span>
         </td>
         <td class="n" data-label="اللاعبين">{{ b.players }}</td>
         <td class="n" data-label="شحن اليوم">{{ b.today|usd }}</td>
@@ -115,7 +117,7 @@
         <td class="n" data-label="الأرصدة">{{ b.balances|usd }}</td>
       </tr>
       {% else %}
-      <tr><td colspan="7" data-label=""><div class="empty">لا توجد بوتات بعد. <a class="ok" href="/bots/new">أنشئ أول بوت</a></div></td></tr>
+      <tr><td colspan="7" data-label=""><div class="empty">لا توجد بوتات بعد.{% if is_owner %} <a class="ok" href="/bots/new">أنشئ أول بوت</a>{% endif %}</div></td></tr>
       {% endfor %}
       </tbody>
     </table>
@@ -123,14 +125,14 @@
 </section>
 
 <section class="card flush row-gap">
-  <div class="card-head"><div><h2>الكاشير</h2><p>ما قبله كل كاشير ودفعه وسجّله اليوم</p></div></div>
+  <div class="card-head"><div><h2>عمل الفريق اليوم</h2><p>ما قبله ودفعه وسجّله كل كاشير ونائب</p></div></div>
   <div class="table-wrap">
     <table class="cards">
-      <thead><tr><th>الكاشير</th><th class="n">قبل شحن</th><th class="n">دفع سحب</th><th class="n">شحن يدوي</th><th class="n">يدوي معلّق</th></tr></thead>
+      <thead><tr><th>الاسم</th><th class="n">قبل شحن</th><th class="n">دفع سحب</th><th class="n">شحن يدوي</th><th class="n">يدوي معلّق</th></tr></thead>
       <tbody>
       {% for c in d.cashiers %}
       <tr>
-        <td class="primary" data-label="الكاشير">{{ c.name }}</td>
+        <td class="primary" data-label="الاسم">{{ c.name }}</td>
         <td class="n" data-label="قبل شحن">{{ c.approved|usd }}</td>
         <td class="n" data-label="دفع سحب">{{ c.paid|usd }}</td>
         <td class="n" data-label="شحن يدوي">{{ c.sum|usd }}{% if c.count %} <span class="meta">{{ c.count }} عملية</span>{% endif %}</td>

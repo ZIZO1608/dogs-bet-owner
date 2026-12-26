@@ -12,6 +12,7 @@
 {% if request.query_params.get('dup') %}<div class="notice err" role="alert"><svg class="icon"><use href="#i-alert"/></svg>هذا الكود موجود من قبل. اختر كوداً آخر أو احذف القديم.</div>{% endif %}
 {% if request.query_params.get('bad') %}<div class="notice err" role="alert"><svg class="icon"><use href="#i-alert"/></svg>القيمة يجب أن تكون أكبر من صفر، والنسبة 100% كحد أقصى.</div>{% endif %}
 
+{% if can.coupons %}
 <section class="card">
   <div class="card-head"><div><h2>عرض أو كوبون جديد</h2></div></div>
   <form method="post">
@@ -31,24 +32,25 @@
     <div class="form-foot row-gap"><button type="submit"><svg class="icon"><use href="#i-plus"/></svg>إضافة</button></div>
   </form>
 </section>
+{% endif %}
 
-<section class="card flush row-gap">
+<section class="card flush {{ 'row-gap' if can.coupons }}">
   <div class="table-wrap">
     <table class="cards">
       <thead><tr><th>الكود</th><th>العنوان</th><th class="n">القيمة</th><th class="n">الاستخدام</th><th>الحالة</th><th></th></tr></thead>
       <tbody>
       {% for o in offers %}
       <tr>
-        <td class="primary" data-label="الكود"><span class="mono">{{ o.code }}</span></td>
+        <td class="primary" data-label="الكود"><span class="mono">{{ o.code }}</span>{% if o.created_by %}<span class="meta">أضافه <bdi>{{ o.created_by }}</bdi></span>{% endif %}</td>
         <td data-label="العنوان">{{ o.title }}{% if o.note %}<span class="meta">{{ o.note }}</span>{% endif %}</td>
         <td class="n" data-label="القيمة">{% if o.kind == 'percent' %}<bdi dir="ltr">{{ o.value|num }}%</bdi>{% else %}{{ o.value|usd }}{% endif %}</td>
         <td class="n" data-label="الاستخدام"><bdi dir="ltr">{{ o.used }} / {{ o.max_uses }}</bdi></td>
         <td data-label="الحالة">{% if o.active %}<span class="pill ok">فعّال</span>{% else %}<span class="pill">موقوف</span>{% endif %}</td>
         <td class="acts" data-label="">
-          <div class="actions" data-tour="of-actions">
+          {% if can.coupons %}<div class="actions" data-tour="of-actions">
             <form method="post" action="/offers/{{ o.id }}/toggle"><button class="ghost sm" type="submit">{% if o.active %}إيقاف{% else %}تفعيل{% endif %}</button></form>
             <form method="post" action="/offers/{{ o.id }}/delete"><button class="danger sm" type="submit" data-confirm="حذف الكوبون {{ o.code }}؟">حذف</button></form>
-          </div>
+          </div>{% endif %}
         </td>
       </tr>
       {% else %}

@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/panel.css?v=6">
+  <link rel="stylesheet" href="/static/panel.css?v=7">
 </head>
 <body>
 {% include "_icons.html" %}
@@ -28,22 +28,25 @@
       <a href="/deposits" data-tour="nav-deposits" {% if active == 'deposits' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-in"/></svg>الشحن{% if c.deposits %}<span class="badge">{{ c.deposits }}</span>{% endif %}</a>
       <a href="/withdraws" data-tour="nav-withdraws" {% if active == 'withdraws' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-out"/></svg>السحب{% if c.withdraws %}<span class="badge">{{ c.withdraws }}</span>{% endif %}</a>
       <a href="/users" data-tour="nav-users" {% if active == 'users' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-users"/></svg>اللاعبين</a>
-      {% if role == 'cashier' %}
+      {% if role and not is_owner %}
       <a href="/support" data-tour="nav-support" {% if active == 'support' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-chat"/></svg>الدعم{% if c.support %}<span class="badge">{{ c.support }}</span>{% endif %}</a>
       {% endif %}
-      {% if is_owner %}
+      {% if is_manager %}
       <div class="nav-label" data-tour="nav-group">الإعدادات</div>
       <a href="/prices" data-tour="nav-prices" {% if active == 'prices' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-rate"/></svg>الأسعار والحدود</a>
       <a href="/offers" data-tour="nav-offers" {% if active == 'offers' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-gift"/></svg>العروض والكوبونات</a>
       <a href="/bots" data-tour="nav-bots" {% if active == 'bots' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-bot"/></svg>البوتات</a>
+      {% if is_owner %}
+      <a href="/team" data-tour="nav-team" {% if active == 'team' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-shield"/></svg>نواب المالك</a>
       <a href="/settings" data-tour="nav-settings" {% if active == 'settings' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-key"/></svg>ShamCash والتنبيهات</a>
+      {% endif %}
       {% endif %}
     </nav>
     <div class="side-foot">
       {% if role %}<button type="button" class="ghost tour-btn" data-tour-start data-tour="tour-button"><svg class="icon"><use href="#i-help"/></svg>شرح اللوحة</button>{% endif %}
       <div class="who">
         <div class="avatar">{{ (user or '?')[:1] }}</div>
-        <div><b>{{ user }}</b><span>{{ 'المالك' if is_owner else 'كاشير' }}</span></div>
+        <div><b>{{ user }}</b><span>{{ {'owner': 'المالك', 'sub': 'نائب المالك'}.get(role, 'كاشير') }}</span></div>
       </div>
       <a class="logout" href="/logout"><svg class="icon"><use href="#i-logout"/></svg>تسجيل الخروج</a>
     </div>
@@ -69,21 +72,25 @@
 </div>
 
 {# ── Phone bottom tabs ── #}
-{% set more_active = active in ('prices', 'offers', 'bots', 'settings', 'support') %}
+{% set more_active = active in ('prices', 'offers', 'bots', 'settings', 'support', 'team') %}
 <nav class="tabbar" aria-label="القائمة">
   <a href="/" {% if active == 'home' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-home"/></svg>الرئيسية</a>
   <a href="/deposits" data-tour="nav-deposits" {% if active == 'deposits' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-in"/></svg>الشحن{% if c.deposits %}<span class="badge">{{ c.deposits }}</span>{% endif %}</a>
   <a href="/withdraws" data-tour="nav-withdraws" {% if active == 'withdraws' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-out"/></svg>السحب{% if c.withdraws %}<span class="badge">{{ c.withdraws }}</span>{% endif %}</a>
   <a href="/users" data-tour="nav-users" {% if active == 'users' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-users"/></svg>اللاعبين</a>
   <details class="{{ 'active' if more_active }}">
-    <summary data-tour="{{ 'nav-group' if is_owner }}"><svg class="icon"><use href="#i-more"/></svg>المزيد{% if role == 'cashier' and c.support %}<span class="badge">{{ c.support }}</span>{% endif %}</summary>
+    <summary data-tour="{{ 'nav-group' if is_manager }}"><svg class="icon"><use href="#i-more"/></svg>المزيد{% if role and not is_owner and c.support %}<span class="badge">{{ c.support }}</span>{% endif %}</summary>
     <div class="more-menu">
-      {% if is_owner %}
+      {% if is_manager %}
       <a href="/prices" data-tour="nav-prices" {% if active == 'prices' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-rate"/></svg>الأسعار والحدود</a>
       <a href="/offers" data-tour="nav-offers" {% if active == 'offers' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-gift"/></svg>العروض والكوبونات</a>
       <a href="/bots" data-tour="nav-bots" {% if active == 'bots' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-bot"/></svg>البوتات</a>
+      {% if is_owner %}
+      <a href="/team" data-tour="nav-team" {% if active == 'team' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-shield"/></svg>نواب المالك</a>
       <a href="/settings" data-tour="nav-settings" {% if active == 'settings' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-key"/></svg>ShamCash والتنبيهات</a>
-      {% elif role == 'cashier' %}
+      {% endif %}
+      {% endif %}
+      {% if role and not is_owner %}
       <a href="/support" data-tour="nav-support" {% if active == 'support' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-chat"/></svg>الدعم</a>
       {% endif %}
       <a href="/logout" class="out"><svg class="icon"><use href="#i-logout"/></svg>تسجيل الخروج</a>

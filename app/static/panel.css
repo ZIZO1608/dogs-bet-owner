@@ -502,3 +502,13 @@ td bdi { overflow-wrap: anywhere; }
 .steps { margin: 0 0 16px; padding-inline-start: 22px; }
 .steps li { margin: 0 0 10px; line-height: 1.7; }
 .mono::placeholder { font-family: "IBM Plex Sans Arabic", sans-serif; }
+
+/* Permission ticks (sub-owners) and read-only forms */
+fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+.checks { display: grid; gap: 4px 24px; margin-top: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); }
+.check { display: flex; gap: 12px; align-items: flex-start; min-height: 44px; margin: 0; padding: 8px 0; cursor: pointer; }
+.check input { width: 20px; height: 20px; flex: none; margin: 2px 0 0; }
+.check b, .check .meta { display: block; }
+.check b { color: var(--text); font-size: 14.5px; }
+.check .meta { font-size: 13px; margin-top: 2px; }
+fieldset:disabled :is(input, select) { opacity: .65; cursor: not-allowed; }

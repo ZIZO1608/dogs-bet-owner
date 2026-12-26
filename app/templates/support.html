@@ -5,7 +5,7 @@
   <div>
     <p class="kicker">الدعم</p>
     <h1>رسائل الدعم</h1>
-    <p class="sub">ما أرسله لاعبوك من زر «الدعم». ردك يصل للاعب داخل البوت، ولكل رسالة رد واحد.</p>
+    <p class="sub">ما أرسله {{ 'اللاعبون' if is_manager else 'لاعبوك' }} من زر «الدعم». ردك يصل للاعب داخل البوت، ولكل رسالة رد واحد.</p>
   </div>
 </div>
 {% if request.query_params.get('replied') %}<div class="notice ok"><svg class="icon"><use href="#i-check"/></svg>وصل الرد إلى اللاعب.</div>{% endif %}
@@ -16,6 +16,6 @@
   {% include "_support_list.html" %}
 </section>
 {% else %}
-<section class="card"><div class="empty">لا يوجد بوت مرتبط بحسابك.</div></section>
+<section class="card"><div class="empty">{{ 'لا توجد بوتات بعد.' if is_manager else 'لا يوجد بوت مرتبط بحسابك.' }}</div></section>
 {% endfor %}
 {% endblock %}

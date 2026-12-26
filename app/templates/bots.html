@@ -7,7 +7,7 @@
     <h1>البوتات</h1>
     <p class="sub">كل بوت له كاشير وإعدادات ShamCash خاصة به.</p>
   </div>
-  <div class="top-actions"><a class="btn" data-tour="bots-new" href="/bots/new"><svg class="icon"><use href="#i-plus"/></svg>بوت جديد</a></div>
+  {% if is_owner %}<div class="top-actions"><a class="btn" data-tour="bots-new" href="/bots/new"><svg class="icon"><use href="#i-plus"/></svg>بوت جديد</a></div>{% endif %}
 </div>
 {% if request.query_params.get('deleted') %}<div class="notice ok"><svg class="icon"><use href="#i-check"/></svg>تم حذف البوت وإيقافه. بقيت نسخة من بياناته محفوظة على السيرفر.</div>{% endif %}
 {% if request.query_params.get('logo') %}<div class="notice ok"><svg class="icon"><use href="#i-check"/></svg>تم حفظ اللوجو.</div>{% endif %}
@@ -21,21 +21,22 @@
       {% for b in bots %}
       {% set st = b.status or 'saved' %}
       <tr>
-        <td class="primary" data-label="الاسم"><a href="/bots/{{ b.id }}">{{ b.name }}</a></td>
-        <td data-label="الحالة" data-tour="bots-status">{% set bs = bot_status(st) %}<span class="pill {{ bs[1] }}" title="{{ st }}">{{ bs[0] }}</span></td>
+        <td class="primary" data-label="الاسم">{% if is_owner %}<a href="/bots/{{ b.id }}">{{ b.name }}</a>{% else %}{{ b.name }}{% endif %}</td>
+        <td data-label="الحالة" data-tour="bots-status">{% set bs = bot_status(st) %}<span class="pill {{ bs[1] }}" {% if is_owner %}title="{{ st }}"{% endif %}>{{ bs[0] }}</span></td>
         <td class="n" data-label="اللاعبين">{{ (b.players or {})|length }}</td>
         <td data-label="الكاشير">{{ b.cashier_user or '—' }}</td>
         <td data-label="أُنشئ">{{ b.created|when }}</td>
-        <td class="acts" data-label=""><div class="actions"><a class="btn ghost sm" href="/bots/{{ b.id }}">فتح</a></div></td>
+        <td class="acts" data-label=""><div class="actions">{% if is_owner %}<a class="btn ghost sm" href="/bots/{{ b.id }}">فتح</a>{% else %}<a class="btn ghost sm" href="/users?bot={{ b.id }}">اللاعبين</a>{% endif %}</div></td>
       </tr>
       {% else %}
-      <tr><td colspan="6" data-label=""><div class="empty"><svg class="icon"><use href="#i-bot"/></svg><div>لا توجد بوتات بعد.</div><p><a class="btn sm" href="/bots/new">أنشئ أول بوت</a></p></div></td></tr>
+      <tr><td colspan="6" data-label=""><div class="empty"><svg class="icon"><use href="#i-bot"/></svg><div>لا توجد بوتات بعد.</div>{% if is_owner %}<p><a class="btn sm" href="/bots/new">أنشئ أول بوت</a></p>{% endif %}</div></td></tr>
       {% endfor %}
       </tbody>
     </table>
   </div>
 </section>
 
+{% if is_owner %}
 <section class="card row-gap" id="main-bot" style="max-width:640px">
   {% set on = maker.status != 'off' %}
   <div class="card-head"><div><h2>الإنشاء التلقائي</h2><p>بوت رئيسي واحد يُنشئ باقي البوتات، فلا تنسخ توكناً لكل بوت.</p></div>
@@ -58,4 +59,5 @@
   </form>
   {% if on %}<form method="post" action="/bots/main/remove" class="row-gap"><button type="submit" class="ghost" data-confirm="إيقاف الإنشاء التلقائي؟ البوتات الحالية تبقى تعمل.">إيقاف الإنشاء التلقائي</button></form>{% endif %}
 </section>
+{% endif %}
 {% endblock %}
