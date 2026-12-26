@@ -4,7 +4,7 @@
     <div class="msg-head"><b><bdi>{{ m.player }}</bdi></b><span>{{ m.time|when }}</span></div>
     <p dir="auto">{{ m.text }}</p>
     {% if m.reply %}
-    <p class="msg-reply" dir="auto"><b>{% if m.by and m.by != user %}رد <bdi>{{ m.by }}</bdi>{% else %}ردّك{% endif %}:</b> {{ m.reply }}</p>
+    <p class="msg-reply" dir="auto"><b>{% if m.by == user or (is_owner and not m.by) %}ردّك{% elif m.by %}رد <bdi>{{ m.by }}</bdi>{% else %}الرد{% endif %}:</b> {{ m.reply }}</p>
     {% elif m.id and can.requests %}
     <form class="msg-form" data-tour="bot-reply" method="post" action="/bots/{{ bot.id }}/support/{{ m.id }}/reply">
       <input name="text" required maxlength="2000" placeholder="اكتب الرد…" aria-label="الرد على {{ m.player }}" enterkeyhint="send" autocomplete="off">

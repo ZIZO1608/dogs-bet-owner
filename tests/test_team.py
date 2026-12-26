@@ -183,3 +183,25 @@ def test_a_new_bot_cannot_take_a_sub_owners_name():
 def test_unknown_permissions_are_ignored():
     _post(_client(), "/team", {"username": "sub2", "can": ["coupons", "bots"]})
     assert main.SUBS["sub2"]["can"] == ["coupons"]
+
+
+def _tours(html):
+    return re.findall(r'^    \{ id: "([\w-]+)"', html, re.M)
+
+
+def test_every_account_gets_tours_for_exactly_its_own_pages():
+    main.CASHIERS["ali"] = main.CASHIERS["shared"] = {"password_hash": main.hash_password("long-password")}
+    pages = {"deposits": "requests", "withdraws": "requests", "support": "requests", "players": "players", "prices": "prices", "offers": "coupons"}
+    for given in [[], *([p] for p in main.PERMISSIONS), list(main.PERMISSIONS)]:
+        main.SUBS.clear()
+        tours = _tours(_sub(*given)[0].get("/").text)
+        assert "sub-start" in tours and "view-bots" in tours and len(tours) == len(set(tours))
+        for name, permission in pages.items():  # either how to do it or how to read it, never both
+            assert (f"view-{name}" in tours) == (permission not in given), (given, name)
+        assert ("manual-deposit" in tours) == ("requests" in given)
+        assert not {"owner-start", "owner-team", "owner-pay", "owner-main-bot", "owner-new-bot", "owner-bot-setup"} & set(tours)
+    assert _tours(_login("ali", "long-password").get("/").text) == [
+        "cashier-start", "cashier-requests", "cashier-withdraws", "cashier-support", "cashier-deposit", "view-players"]
+    assert _tours(_login("shared", "long-password").get("/").text) == ["cashier-start", "cashier-deposit"]  # no bot yet
+    owner = _tours(_client().get("/").text)
+    assert {"owner-team", "owner-follow", "owner-main-bot", "owner-bot-setup"} <= set(owner) and not any(t.startswith("view-") for t in owner)

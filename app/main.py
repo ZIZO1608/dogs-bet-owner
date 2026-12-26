@@ -414,6 +414,7 @@ def page(request: Request, name: str, active: str, status_code: int = 200, **ext
         "is_owner": role == "owner",
         "is_manager": role in ("owner", "sub"),
         "can": {key: can(user, key) for key in PERMISSIONS},
+        "has_bot": bool(bots_of(user)),
         "active": active,
         "counts": nav_counts(user) if role else {"deposits": 0, "withdraws": 0, "support": 0},
         "rate": SETTINGS.get("syp_rate"),

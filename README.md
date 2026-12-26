@@ -97,8 +97,8 @@ made-up data (`demo.py`); `build.sh` captures them again and builds the PDF with
 
 ## Guided tour
 
-The "شرح اللوحة" button explains the panel step by step, with text and voice. Text: `app/templates/_tours.html`, one set for the
-owner and one for the cashier. Steps point at elements marked `data-tour="name"`. After changing a page, run `user-guide/check-tour.sh`.
+The "شرح اللوحة" button explains the panel step by step, with text and voice. Text: `app/templates/_tours.html`, chosen per
+account: people who may change a page get a "do it" tour, sub-owners who may only look get a "read it" one (`view-...`). Steps point at elements marked `data-tour="name"`. After changing a page, run `user-guide/check-tour.sh`.
 
 ## Tests
 

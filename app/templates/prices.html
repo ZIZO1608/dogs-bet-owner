@@ -14,7 +14,7 @@
 
 <div class="grid-2">
   <section class="card">
-    <div class="card-head"><div><h2>سعر السوق السوري</h2><p>يتحدث تلقائياً كل 5 دقائق من الـ API.</p></div></div>
+    <div class="card-head" data-tour="pr-rate"><div><h2>سعر السوق السوري</h2><p>يتحدث تلقائياً كل 5 دقائق من الـ API.</p></div></div>
     <div class="kpi-value">{{ settings.syp_rate|num }}<small>ل.س لكل 1 USD</small></div>
     <p>بيع <b>{{ (settings.rate_sell or settings.syp_rate)|num }}</b> · شراء <b>{{ settings.rate_buy|num if settings.rate_buy else '—' }}</b> · المستخدم: <b>{{ 'الشراء' if settings.rate_side == 'buy' else 'البيع' }}</b></p>
     <p>آخر تحديث: {% if settings.rate_updated %}{{ settings.rate_updated|when }}{% else %}لم يتم بعد{% endif %}</p>
@@ -37,7 +37,7 @@
       <label for="p-fee">رسوم السحب %</label><input id="p-fee" data-tour="pr-fee" name="withdraw_fee" type="number" step="0.01" min="0" inputmode="decimal" required value="{{ settings.withdraw_fee }}">
       {% if can.prices %}<div class="form-foot row-gap"><button type="submit" data-tour="pr-save">حفظ لكل البوتات</button></div>{% endif %}
       </fieldset>
-      {% if settings.limits_by %}<p class="hint">آخر حفظ: <bdi>{{ settings.limits_by }}</bdi> · {{ settings.limits_at|when }}</p>{% endif %}
+      {% if settings.limits_by %}<p class="hint" data-tour="pr-by">آخر حفظ: <bdi>{{ settings.limits_by }}</bdi> · {{ settings.limits_at|when }}</p>{% endif %}
     </form>
   </section>
 </div>
