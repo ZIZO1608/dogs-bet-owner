@@ -889,6 +889,7 @@ async def save_bot_settings(
     agent_base_url: str = Form(""),
     agent_username: str = Form(""),
     agent_password: str = Form(""),
+    agent_currency: str = Form(""),
     min_deposit: float = Form(50),
     max_deposit: float = Form(133000),
     min_withdraw: float = Form(700),
@@ -920,6 +921,8 @@ async def save_bot_settings(
     # Secret fields are never sent back to the browser; an empty box means "keep the current one".
     if shamcash_api_key.strip():
         info["shamcash_api_key"] = shamcash_api_key.strip()
+    if agent_currency in agent.CURRENCIES:
+        info["agent_currency"] = agent_currency
     if agent_password.strip():
         info["agent_password"] = agent_password.strip()
     save_bots(BOTS)
@@ -1058,7 +1061,7 @@ async def test_agent(request: Request, bot_id: str):
         if not agent.configured(info):
             raise agent.Refused("بيانات Agent API ناقصة. احفظها أولاً")
         money = await asyncio.to_thread(agent.test_connection, info)
-        result = {"ok": True, "text": f"الاتصال يعمل. المتاح عند الوكيل: {money} USD"}
+        result = {"ok": True, "text": f"الاتصال يعمل. المتاح عند الوكيل: {money}"}
     except Exception as exc:
         result = {"ok": False, "text": f"فشل الاتصال: {exc}"[:300]}
     request.session["agent_test"] = result

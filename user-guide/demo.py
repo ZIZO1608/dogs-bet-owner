@@ -31,7 +31,7 @@ def bot(n, name):
     base = dict(id=f"b{n}", name=name, token="", status="running", created=T(700), cashier_user=["cashier_damascus", "cashier_aleppo"][n - 1],
                 syp_rate=13250.0, rate_sell=13250.0, rate_buy=13100.0, min_deposit=10, max_deposit=5000, min_withdraw=50,
                 max_withdraw=5000, withdraw_fee=5, shamcash_secret1="", shamcash_secret2="", shamcash_secret3="",
-                agent_base_url="https://agents.example.com", agent_username="agent_demo", agent_password="x", auto_transfer=True,
+                agent_base_url="https://agents.example.com", agent_username="agent_demo", agent_password="x", agent_currency="NPS100", auto_transfer=True,
                 players=players, bot_deposits=[], withdraws=[], transfers=[], support=[], actions=[], adjustments=[])
     old = [{"id": f"o{n}{k}", **who(k % 5), "amount": a, "credit_usd": a, "credited": a, "bonus": 0, "tx_id": f"4418{n}20{k}", "status": "approved",
             "reason": "", "check": {}, "time": T(h), "approved_at": T(h)} for k, (a, h) in enumerate([(120, 1), (260, 26), (180, 50), (340, 74), (90, 98), (210, 122), (150, 146)])]
