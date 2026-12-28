@@ -1,4 +1,4 @@
-"""One cashier can run several bots, only the owner makes bots, and one ShamCash account serves them all."""
+"""One cashier can run several bots, and only the owner makes bots."""
 import pytest
 
 from app import main, maker, runner
@@ -16,7 +16,6 @@ def setup(monkeypatch):
     monkeypatch.setattr(main, "start_bot", start_bot)
     monkeypatch.setattr(main, "stop_bot", stop_bot)
     runner.DELETED.unlink(missing_ok=True)
-    before = {key: main.SETTINGS.get(key, "") for key in main.SHAMCASH}
     main.CASHIERS.clear()
     for user in ("ali", "omar"):
         main.CASHIERS[user] = {"password_hash": main.hash_password(f"{user}-password"), "name": user}
@@ -25,7 +24,6 @@ def setup(monkeypatch):
     yield
     main.CASHIERS.clear()
     main.BOTS.pop("b2", None)
-    main.SETTINGS.update(before)
     runner.DELETED.unlink(missing_ok=True)
 
 
@@ -63,9 +61,9 @@ def test_a_cashier_cannot_make_or_move_bots():
     ali = _login("ali")
     _new(ali, same_cashier="ali")
     ali.post("/bots/b2/cashier/move", data={"cashier": "ali"})
-    ali.post("/settings", data={"shamcash_secret1": "MINE"})
+    ali.post("/bots/b1/pay", data={"shamcash_secret1": "MINE"})
     assert set(main.BOTS) == {"b1", "b2"} and main.BOTS["b2"]["cashier_user"] == "omar"
-    assert main.SETTINGS.get("shamcash_secret1") != "MINE"
+    assert main.BOTS["b1"].get("shamcash_secret1") != "MINE"
 
 
 def test_moving_a_bot(monkeypatch):
@@ -87,29 +85,3 @@ def test_cashier_stays_while_telegram_makes_their_next_bot(monkeypatch):
     monkeypatch.setitem(maker._requests, "c", {"cashier_user": "omar", "at": main.time.time()})
     _client().post("/bots/b2/delete", data={"confirm_name": "Bot 2"})
     assert "omar" in main.CASHIERS
-
-
-def test_old_shamcash_values_move_to_the_one_page():
-    main.SETTINGS.update({key: "" for key in main.SHAMCASH})
-    main.BOTS["b1"].update(shamcash_secret1="FIRST", shamcash_api_key="KEY")
-    main.BOTS["b2"].update(shamcash_secret1="SECOND")
-    main._one_shamcash()
-    assert runner.shamcash_secrets() == ["FIRST"] and runner.shamcash_api_key() == "KEY"
-    assert not any(key in bot for bot in main.BOTS.values() for key in main.SHAMCASH)
-    c = _client()
-    page = c.get("/settings").text
-    assert "SECOND" in page and "Bot 2" in page and "KEY" not in page.replace("API key", "")
-    main._one_shamcash()
-    assert runner.shamcash_secrets() == ["FIRST"]
-    c.post("/settings", data={"shamcash_secret1": "FIRST"})
-    assert "SECOND" not in c.get("/settings").text and "old_shamcash" not in main.BOTS["b2"]
-
-
-def test_a_saved_general_account_wins():
-    main.SETTINGS.update({"shamcash_secret1": "GENERAL", "shamcash_secret2": "", "shamcash_secret3": "", "shamcash_api_key": "G"})
-    main.BOTS["b1"].update(shamcash_secret1="GENERAL", shamcash_api_key="OLD")
-    main.BOTS["b2"].update(shamcash_secret1="OTHER")
-    main._one_shamcash()
-    assert runner.shamcash_secrets() == ["GENERAL"] and runner.shamcash_api_key() == "G"
-    assert "old_shamcash" not in main.BOTS["b1"] and main.BOTS["b2"]["old_shamcash"] == ["OTHER"]
-    assert "shamcash_secret1" not in _client().get("/bots/b1").text + _client().get("/bots/new").text

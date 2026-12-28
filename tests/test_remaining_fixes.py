@@ -100,7 +100,7 @@ def test_fixed_coupon_adds_balance_once():
 
 def test_percent_coupon_is_applied_on_next_approved_deposit():
     _offer()
-    info = _bot(bot_deposits=[{"id": "d1", "telegram_id": 7, "amount": 50, "credit_usd": 50,
+    info = _bot(bot_deposits=[{"id": "d1", "telegram_id": 7, "amount": 50, "credit": 50,
                                "tx_id": "T1", "status": "verified"}])
     player = info["players"]["7"]
     ok, _ = runner.redeem_coupon(info, player, "WELCOME10")

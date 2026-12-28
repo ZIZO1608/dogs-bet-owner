@@ -9,7 +9,7 @@
     <p class="sub">المبلغ يُخصم من رصيد اللاعب لحظة الطلب. «رفض وإرجاع» يعيده لرصيده.</p>
   </div>
   {% if counts.withdraws %}
-  <div class="top-actions"><span class="rate-chip">معلّق للدفع <b>{{ (pending_sum)|usd }}</b></span></div>
+  <div class="top-actions"><span class="rate-chip">معلّق للدفع <b>{{ (pending_sum)|nps }}</b></span></div>
   {% endif %}
 </div>
 
@@ -32,10 +32,10 @@
       <tr>
         <td class="primary" data-label="اللاعب"><bdi>{{ w.player }}</bdi></td>
         <td data-label="البوت">{{ item.bot.name }}</td>
-        <td class="n" data-label="المبلغ">{{ (w.amount or 0)|usd }}</td>
-        <td class="n" data-label="الرسوم">{{ (w.fee or 0)|usd }}</td>
-        <td class="n" data-label="ادفع له" data-tour="wd-net"><b>{{ (w.net or 0)|usd }}</b></td>
-        <td data-label="إلى حساب" data-tour="wd-to"><span class="mono">{{ w.destination }}</span></td>
+        <td class="n" data-label="المبلغ">{{ (w.amount or 0)|nps }}</td>
+        <td class="n" data-label="الرسوم">{{ (w.fee or 0)|nps }}</td>
+        <td class="n" data-label="ادفع له" data-tour="wd-net"><b>{{ (w.net or 0)|nps }}</b>{% if w.pay_currency and w.pay_currency != 'NPS' %}<span class="meta"><b><bdi dir="ltr">{{ w.pay_amount|num }} {{ w.pay_currency }}</bdi></b></span>{% endif %}</td>
+        <td data-label="إلى حساب" data-tour="wd-to"><span class="mono">{{ w.destination }}</span><span class="meta">{{ pay.label(w.method, w.network) }}</span></td>
         <td data-label="الوقت">{{ w.time|when }}</td>
         <td data-label="الحالة">
           <span class="pill {{ 'ok' if w.status == 'paid' else 'bad' if w.status == 'rejected' else 'warn' }}">{{ {'paid': 'مدفوع', 'rejected': 'مرفوض + مُعاد'}.get(w.status, 'معلّق') }}</span>
@@ -45,11 +45,11 @@
           <div class="actions" data-tour="wd-decide">
             <form method="post" action="/bots/{{ item.bot.id }}/withdraws/{{ w.id }}/paid">
               <input type="hidden" name="next" value="{{ here }}">
-              <button type="submit" class="ok sm" data-confirm="تأكيد: دفعت {{ "{:,.2f}".format((w.net or 0)|float) }}$ إلى {{ w.destination }}؟">تم الدفع</button>
+              <button type="submit" class="ok sm" data-confirm="تأكيد: دفعت {% if w.pay_currency and w.pay_currency != 'NPS' %}{{ w.pay_amount|num }} {{ w.pay_currency }}{% else %}{{ (w.net or 0)|num }} NPS{% endif %} إلى {{ w.destination }}؟">تم الدفع</button>
             </form>
             <form method="post" action="/bots/{{ item.bot.id }}/withdraws/{{ w.id }}/reject">
               <input type="hidden" name="next" value="{{ here }}">
-              <button type="submit" class="danger sm" data-confirm="رفض السحب وإرجاع {{ "{:,.2f}".format((w.amount or 0)|float) }}$ لرصيد اللاعب؟">رفض وإرجاع</button>
+              <button type="submit" class="danger sm" data-confirm="رفض السحب وإرجاع {{ (w.amount or 0)|num }} NPS لرصيد اللاعب؟">رفض وإرجاع</button>
             </form>
           </div>
           {% elif w.decided_at %}<span class="meta">{{ w.decided_at|when }}{% if w.by %} · <bdi>{{ w.by }}</bdi>{% endif %}</span>{% endif %}

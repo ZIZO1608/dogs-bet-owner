@@ -1,30 +1,14 @@
 {% extends "base.html" %}
-{% block title %}ShamCash{% endblock %}
+{% block title %}التنبيهات{% endblock %}
 {% block body %}
 <div class="top">
   <div>
     <p class="kicker">للمالك فقط</p>
-    <h1>ShamCash</h1>
-    <p class="sub">حساب واحد لكل البوتات ولكل الكاشيرية. ما تكتبه هنا يظهر لكل اللاعبين عند الشحن.</p>
+    <h1>التنبيهات</h1>
+    <p class="sub">رسائل تيليجرام عن كل ما يحدث في بوتاتك. وسائل الدفع صارت في <a class="link" href="/bots">صفحة كل بوت</a>.</p>
   </div>
 </div>
-{% if request.query_params.get('saved') %}<div class="notice ok"><svg class="icon"><use href="#i-check"/></svg>تم حفظ الأسرار.</div>{% endif %}
-{% if old_shamcash %}<div class="notice warn" role="alert"><svg class="icon"><use href="#i-alert"/></svg><div>كانت هذه البوتات تستقبل الدفع على حساب آخر، وصارت الآن على الحساب المكتوب هنا. تأكد أنه الصحيح ثم اضغط حفظ.
-  {% for b in old_shamcash %}<br><b><bdi>{{ b.name }}</bdi></b>: <bdi class="mono">{{ b.old_shamcash|join(' · ') }}</bdi>{% endfor %}</div></div>{% endif %}
-<section class="card" style="max-width:640px">
-  <form method="post">
-    <label for="s-api">API key من api.payment-api.shop</label>
-    <input id="s-api" data-tour="set-api" name="shamcash_api_key" type="password" autocomplete="off" value=""
-           placeholder="{{ 'محفوظ — اتركه فارغاً للإبقاء عليه' if settings.shamcash_api_key else 'غير مضبوط' }}">
-    <label for="s-1">Secret 1</label><input id="s-1" data-tour="set-secret" name="shamcash_secret1" value="{{ settings.shamcash_secret1 }}" class="mono">
-    <label for="s-2">Secret 2</label><input id="s-2" name="shamcash_secret2" value="{{ settings.shamcash_secret2 }}" class="mono">
-    <label for="s-3">Secret 3</label><input id="s-3" name="shamcash_secret3" value="{{ settings.shamcash_secret3 }}" class="mono">
-    <p class="hint">الكاشير ونواب المالك لا يرون هذه الصفحة.</p>
-    <div class="form-foot row-gap"><button type="submit">حفظ</button></div>
-  </form>
-</section>
-
-<section class="card row-gap" id="owner" style="max-width:640px">
+<section class="card" id="owner" style="max-width:640px">
   <div class="card-head"><div><h2>تنبيهات تيليجرام</h2><p>تصلك رسالة من البوت عند كل شحن أو سحب أو رسالة دعم.</p></div></div>
   {% set o = request.query_params.get('owner') %}
   {% if o == 'ok' %}<div class="notice ok"><svg class="icon"><use href="#i-check"/></svg>تم الحفظ، ووصلتك رسالة تجربة على تيليجرام.</div>

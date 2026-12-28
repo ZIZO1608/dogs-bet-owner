@@ -47,7 +47,7 @@ def test_coupon_works_only_in_the_cashiers_bot(ali):
     assert runner.redeem_coupon(mine, mine["players"]["7"], "ali10")[0] and mine["players"]["7"]["balance"] == 110
     assert runner.redeem_coupon(other, other["players"]["8"], "GENERAL")[0]  # the owner's work everywhere
     bot_id, text = ali.sent[0]
-    assert bot_id == "b1" and "ali" in text and "ALI10" in text and "50$" in text  # 10$ x 5
+    assert bot_id == "b1" and "ali" in text and "ALI10" in text and "50 NPS" in text  # 10 x 5
 
 
 def test_cashier_sees_and_changes_only_their_own(ali):

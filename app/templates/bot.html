@@ -22,6 +22,7 @@
 {% if request.query_params.get('replied') %}<div class="notice ok"><svg class="icon"><use href="#i-check"/></svg>وصل الرد إلى اللاعب.</div>{% endif %}
 {% if request.query_params.get('reply_err') %}<div class="notice err" role="alert"><svg class="icon"><use href="#i-alert"/></svg>لم يصل الرد. تأكد أن البوت يعمل وأن اللاعب لم يحظره.</div>{% endif %}
 {% include "_late.html" %}
+{% if not pay.offered(bot) %}<div class="notice warn"><svg class="icon"><use href="#i-alert"/></svg><div>لا يستطيع اللاعبون الشحن في هذا البوت بعد. <a class="link" href="#pay">أضف وسيلة دفع</a>.</div></div>{% endif %}
 {% if request.query_params.get('created') %}<div class="notice ok"><svg class="icon"><use href="#i-check"/></svg><div>تم إنشاء البوت.{% if request.query_params.get('created') == 'same' %} يدخل الكاشير <b><bdi>{{ bot.cashier_user }}</bdi></b> بكلمة مروره الحالية ويجد هذا البوت مع بوتاته.{% elif not new_cashier %} كلمة مرور الكاشير لا تظهر مرة ثانية. إذا لم تنسخها، أنشئ كلمة جديدة من قسم «التشغيل والكاشير» في الأسفل.{% endif %}</div></div>{% endif %}
 {% if request.query_params.get('moved') %}<div class="notice ok"><svg class="icon"><use href="#i-check"/></svg><div>كاشير هذا البوت الآن: <b><bdi>{{ bot.cashier_user }}</bdi></b>.</div></div>{% endif %}
 {% if request.query_params.get('cashier_err') %}<div class="notice err" role="alert"><svg class="icon"><use href="#i-alert"/></svg>لم يتغير شيء: هذا الكاشير لم يعد موجوداً.</div>{% endif %}
@@ -44,7 +45,7 @@
 <div class="kpis">
   <div class="card kpi"><div class="kpi-top">اللاعبين <span class="kpi-ico"><svg class="icon"><use href="#i-users"/></svg></span></div><div class="kpi-value">{{ players|length }}</div><div class="kpi-foot"><a href="/users?bot={{ bot.id }}">عرض اللاعبين ←</a></div></div>
   <div class="card kpi"><div class="kpi-top">الكاشير <span class="kpi-ico"><svg class="icon"><use href="#i-key"/></svg></span></div><div class="kpi-value name"><bdi>{{ bot.cashier_user or '—' }}</bdi></div><div class="kpi-foot">كلمة المرور مخفية</div></div>
-  <div class="card kpi"><div class="kpi-top">سعر الدولار <span class="kpi-ico"><svg class="icon"><use href="#i-rate"/></svg></span></div><div class="kpi-value">{{ (bot.syp_rate or 0)|num }}</div><div class="kpi-foot">بيع {{ (bot.rate_sell or bot.syp_rate)|num }} · من الـ API</div></div>
+  <div class="card kpi"><div class="kpi-top">سعر الدولار <span class="kpi-ico"><svg class="icon"><use href="#i-rate"/></svg></span></div><div class="kpi-value">{{ bot.syp_rate|per_dollar }}<small>NPS</small></div><div class="kpi-foot">بيع {{ (bot.rate_sell or bot.syp_rate)|per_dollar }} · من الـ API</div></div>
   <div class="card kpi"><div class="kpi-top">الإجراءات <span class="kpi-ico"><svg class="icon"><use href="#i-clock"/></svg></span></div><div class="kpi-value">{{ (bot.actions or [])|length }}</div><div class="kpi-foot">آخر 100 رسالة</div></div>
 </div>
 
@@ -73,15 +74,15 @@
       {% for w in (bot.withdraws or [])[:50] if w.id %}
       <tr>
         <td class="primary" data-label="اللاعب"><bdi>{{ w.player }}</bdi><span class="meta">{{ w.time|when }}</span></td>
-        <td class="n" data-label="المبلغ">{{ (w.amount or 0)|usd }} <span class="meta">رسوم {{ (w.fee or 0)|usd }}</span></td>
-        <td class="n" data-label="ادفع له"><b>{{ (w.net or 0)|usd }}</b></td>
-        <td data-label="إلى"><span class="mono">{{ w.destination }}</span></td>
+        <td class="n" data-label="المبلغ">{{ (w.amount or 0)|nps }} <span class="meta">رسوم {{ (w.fee or 0)|nps }}</span></td>
+        <td class="n" data-label="ادفع له"><b>{{ (w.net or 0)|nps }}</b>{% if w.pay_currency and w.pay_currency != 'NPS' %}<span class="meta"><b><bdi dir="ltr">{{ w.pay_amount|num }} {{ w.pay_currency }}</bdi></b></span>{% endif %}</td>
+        <td data-label="إلى"><span class="mono">{{ w.destination }}</span><span class="meta">{{ pay.label(w.method, w.network) }}</span></td>
         <td data-label="الحالة"><span class="pill {{ 'ok' if w.status == 'paid' else 'bad' if w.status == 'rejected' else 'warn' }}">{{ {'paid': 'مدفوع', 'rejected': 'مرفوض'}.get(w.status, 'معلّق') }}</span></td>
         <td class="acts" data-label="">
           {% if w.status == 'pending' %}
           <div class="actions">
-            <form method="post" action="/bots/{{ bot.id }}/withdraws/{{ w.id }}/paid"><input type="hidden" name="next" value="{{ here }}"><button type="submit" class="ok sm" data-confirm="تأكيد: دفعت {{ "{:,.2f}".format((w.net or 0)|float) }}$ إلى {{ w.destination }}؟">تم الدفع</button></form>
-            <form method="post" action="/bots/{{ bot.id }}/withdraws/{{ w.id }}/reject"><input type="hidden" name="next" value="{{ here }}"><button type="submit" class="danger sm" data-confirm="رفض وإرجاع {{ "{:,.2f}".format((w.amount or 0)|float) }}$ للاعب؟">رفض وإرجاع</button></form>
+            <form method="post" action="/bots/{{ bot.id }}/withdraws/{{ w.id }}/paid"><input type="hidden" name="next" value="{{ here }}"><button type="submit" class="ok sm" data-confirm="تأكيد: دفعت {% if w.pay_currency and w.pay_currency != 'NPS' %}{{ w.pay_amount|num }} {{ w.pay_currency }}{% else %}{{ (w.net or 0)|num }} NPS{% endif %} إلى {{ w.destination }}؟">تم الدفع</button></form>
+            <form method="post" action="/bots/{{ bot.id }}/withdraws/{{ w.id }}/reject"><input type="hidden" name="next" value="{{ here }}"><button type="submit" class="danger sm" data-confirm="رفض وإرجاع {{ (w.amount or 0)|num }} NPS للاعب؟">رفض وإرجاع</button></form>
           </div>
           {% endif %}
         </td>
@@ -106,8 +107,8 @@
       <tr>
         <td class="primary" data-label="اللاعب"><bdi>{{ t.player }}</bdi><span class="meta">{{ t.time|when }}</span></td>
         <td data-label="حساب المنصة"><span class="mono">{{ t.account }}</span></td>
-        {% set on_site = ("{:,.2f}".format(t.site_amount) ~ ' ' ~ t.site_currency) if t.site_amount and t.site_currency != 'USD' else "{:,.2f}$".format(t.amount|float) %}
-        <td class="n" data-label="المبلغ"><b>{{ t.amount|usd }}</b>{% if t.site_amount and t.site_currency != 'USD' %}<span class="meta"><bdi>{{ on_site }}</bdi></span>{% endif %}<span class="meta">{{ 'سحب من المنصة' if t.direction == 'in' else 'شحن إلى المنصة' }}</span></td>
+        {% set on_site = ((t.site_amount or t.amount)|num) ~ ' ' ~ (t.site_currency or 'NPS') %}
+        <td class="n" data-label="المبلغ"><b>{{ t.amount|nps }}</b>{% if t.site_amount and (t.site_currency != 'NPS' or t.site_amount != t.amount) %}<span class="meta"><bdi>{{ on_site }}</bdi></span>{% endif %}<span class="meta">{{ 'سحب من المنصة' if t.direction == 'in' else 'شحن إلى المنصة' }}</span></td>
         {% set label = {'sending': ('جارٍ الإرسال', 'warn'), 'sent': ('خرج' if t.direction == 'in' else 'وصل', 'ok'), 'failed': ('مرفوض' if t.direction == 'in' else 'لم يُرسل', 'bad'), 'unclear': ('غير مؤكد', 'bad'), 'refunded': ('لم يخرج' if t.direction == 'in' else 'أُعيد للرصيد', ''), 'retried': ('أُعيد إرساله', '')}.get(t.status, (t.status, '')) %}
         <td data-label="الحالة"><span class="pill {{ label[1] }}">{{ label[0] }}</span>{% if t.reason %}<span class="meta"><bdi>{{ t.reason }}</bdi></span>{% endif %}</td>
         <td class="acts" data-label="">
@@ -119,10 +120,10 @@
           {% elif t.status == 'unclear' %}
           <div class="actions">
             <form method="post" action="/bots/{{ bot.id }}/transfers/{{ t.id }}/arrived"><button type="submit" class="ok sm" data-confirm="هل رأيت {{ on_site }} في حساب {{ t.account }} على المنصة؟">وصل</button></form>
-            <form method="post" action="/bots/{{ bot.id }}/transfers/{{ t.id }}/refund"><button type="submit" class="danger sm" data-confirm="هل تأكدت أن المبلغ لم يصل على المنصة؟ سيعود {{ "{:,.2f}".format(t.amount|float) }}$ لرصيد اللاعب في البوت.">لم يصل، أرجعه</button></form>
+            <form method="post" action="/bots/{{ bot.id }}/transfers/{{ t.id }}/refund"><button type="submit" class="danger sm" data-confirm="هل تأكدت أن المبلغ لم يصل على المنصة؟ سيعود {{ t.amount|num }} NPS لرصيد اللاعب في البوت.">لم يصل، أرجعه</button></form>
           </div>
           {% elif t.status == 'failed' and t.direction != 'in' %}
-          <div class="actions"><form method="post" action="/bots/{{ bot.id }}/transfers/{{ t.id }}/retry"><button type="submit" class="ghost sm" data-confirm="إرسال {{ "{:,.2f}".format(t.amount|float) }}$ من رصيد اللاعب إلى {{ t.account }}؟">إرسال مرة أخرى</button></form></div>
+          <div class="actions"><form method="post" action="/bots/{{ bot.id }}/transfers/{{ t.id }}/retry"><button type="submit" class="ghost sm" data-confirm="إرسال {{ t.amount|num }} NPS من رصيد اللاعب إلى {{ t.account }}؟">إرسال مرة أخرى</button></form></div>
           {% endif %}
         </td>
       </tr>
@@ -140,6 +141,53 @@
   {% include "_support_list.html" %}
 </section>
 
+<section class="card row-gap" id="channels">
+  <div class="card-head" data-tour="bot-channels"><div><h2>شرط الاشتراك</h2><p>لا يستخدم اللاعب البوت قبل أن يشترك في قناتك الرسمية، أو في القناتين. اترك الخانتين فارغتين لإلغاء الشرط.</p></div></div>
+  {% if request.query_params.get('ch_ok') %}<div class="notice ok"><svg class="icon"><use href="#i-check"/></svg>{{ 'تم الحفظ. البوت يستطيع فحص المشتركين.' if bot.channel1 else 'تم الحفظ. لا يوجد شرط اشتراك الآن.' }}</div>{% endif %}
+  {% if request.query_params.get('ch_err') %}<div class="notice err" role="alert"><svg class="icon"><use href="#i-alert"/></svg><span>لم يُحفظ شيء: <bdi>{{ request.query_params.get('ch_err') }}</bdi>.</span></div>{% endif %}
+  <form method="post" action="/bots/{{ bot.id }}/channels">
+    <div class="form-grid two">
+      <div class="field"><label for="ch-1">القناة الأولى</label><input id="ch-1" name="channel1" value="{{ bot.channel1 or '' }}" class="mono" placeholder="@channel" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+      <div class="field"><label for="ch-2">القناة الثانية (اختياري)</label><input id="ch-2" name="channel2" value="{{ bot.channel2 or '' }}" class="mono" placeholder="@channel" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+    </div>
+    <p class="hint">قبل الحفظ أضف البوت مشرفاً في القناة، فبدون ذلك لا يخبره تيليجرام بالمشتركين. تعمل مع قنوات ومجموعات تيليجرام العامة فقط.</p>
+    <div class="form-foot row-gap"><button type="submit">حفظ شرط الاشتراك</button></div>
+  </form>
+</section>
+
+<section class="card row-gap" id="pay">
+  <div class="card-head" data-tour="bot-pay"><div><h2>وسائل الدفع لهذا البوت</h2><p>كل بوت له حساباته. الوسيلة التي تتركها فارغة لا تظهر للاعب. رقم العملية يُقبل مرة واحدة فقط في كل البوتات.</p></div></div>
+  {% if request.query_params.get('pay_ok') %}<div class="notice ok"><svg class="icon"><use href="#i-check"/></svg>تم حفظ وسائل الدفع. جرّب شحناً صغيراً من البوت.</div>{% endif %}
+  {% if request.query_params.get('pay_err') %}<div class="notice err" role="alert"><svg class="icon"><use href="#i-alert"/></svg>لم يُحفظ شيء: عنوان USDT لا يناسب الشبكة التي اخترتها. عنوان TRC20 يبدأ بـ T، وعنوان BEP20 يبدأ بـ 0x.</div>{% endif %}
+  <form method="post" action="/bots/{{ bot.id }}/pay">
+    <div class="grid-2">
+      <div>
+        <h3>ShamCash</h3>
+        <label for="pay-s1">حساب ShamCash</label><input id="pay-s1" data-tour="pay-sham" name="shamcash_secret1" value="{{ bot.shamcash_secret1 or '' }}" class="mono" autocomplete="off" spellcheck="false">
+        <label for="pay-s2">حساب ثانٍ (اختياري)</label><input id="pay-s2" name="shamcash_secret2" value="{{ bot.shamcash_secret2 or '' }}" class="mono" autocomplete="off" spellcheck="false">
+        <label for="pay-s3">حساب ثالث (اختياري)</label><input id="pay-s3" name="shamcash_secret3" value="{{ bot.shamcash_secret3 or '' }}" class="mono" autocomplete="off" spellcheck="false">
+        <label for="pay-api">API key للتحقق التلقائي، من api.payment-api.shop</label>
+        <input id="pay-api" data-tour="pay-api" name="shamcash_api_key" type="password" autocomplete="off" value="" placeholder="{{ 'محفوظ — اتركه فارغاً للإبقاء عليه' if bot.shamcash_api_key else 'غير مضبوط' }}">
+        <label for="pay-unit">المبالغ في ShamCash تظهر بـ</label>
+        <select id="pay-unit" name="shamcash_unit">
+          {% for key, name in [('', 'لم أتأكد بعد'), ('NPS', 'NPS'), ('OLD', 'ليرة قديمة')] %}<option value="{{ key }}" {{ 'selected' if (bot.shamcash_unit or '') == key }}>{{ name }}</option>{% endfor %}
+        </select>
+        <p class="hint">افتح أي عملية في ShamCash لتعرف. الخطأ هنا يجعل المبلغ أكبر أو أصغر 100 مرة.</p>
+      </div>
+      <div>
+        <h3>وسائل أخرى</h3>
+        <label for="pay-syr">رقم Syriatel Cash</label><input id="pay-syr" data-tour="pay-other" name="syriatel_account" value="{{ bot.syriatel_account or '' }}" class="mono" autocomplete="off">
+        <label for="pay-whish">رقم Whish Money</label><input id="pay-whish" name="whish_account" value="{{ bot.whish_account or '' }}" class="mono" autocomplete="off">
+        <label for="pay-net">شبكة USDT</label>
+        <select id="pay-net" name="usdt_network">{% for net in pay.USDT_NETWORKS %}<option {{ 'selected' if pay.network(bot) == net }}>{{ net }}</option>{% endfor %}</select>
+        <label for="pay-usdt">عنوان محفظة USDT</label><input id="pay-usdt" name="usdt_address" value="{{ bot.usdt_address or '' }}" class="mono" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <p class="hint">Whish و USDT بالدولار، والبوت يحسب المبلغ للاعب من سعر اليوم. هذه الوسائل لا تُفحص تلقائياً: تأكد من وصول المبلغ قبل القبول.</p>
+      </div>
+    </div>
+    <div class="form-foot row-gap"><button type="submit" data-tour="pay-save">حفظ وسائل الدفع</button></div>
+  </form>
+</section>
+
 <form method="post" action="/bots/{{ bot.id }}/settings" class="row-gap">
   <div class="grid-2">
     <section class="card" id="agent">
@@ -152,12 +200,11 @@
              placeholder="{{ 'محفوظة — اتركها فارغة للإبقاء عليها' if bot.agent_password else 'غير مضبوطة' }}">
       <label for="b-cur">عملة حساب الوكيل</label>
       <select id="b-cur" name="agent_currency" data-tour="bot-currency">
-        {% for key, label in [('USD', 'USD'), ('NPS100', 'NPS')] + ([('NPS1', 'NPS (ليرة قديمة)')] if bot.agent_currency == 'NPS1' else []) %}
-        <option value="{{ key }}" {{ 'selected' if (bot.agent_currency or 'USD') == key }}>{{ label }}</option>
+        {% for key, label in [('NPS100', 'NPS'), ('USD', 'USD')] + ([('NPS1', 'NPS (ليرة قديمة)')] if bot.agent_currency == 'NPS1' else []) %}
+        <option value="{{ key }}" {{ 'selected' if (bot.agent_currency or 'NPS100') == key }}>{{ label }}</option>
         {% endfor %}
       </select>
-      {% if bot.agent_currency in ('NPS100', 'NPS1') and bot.syp_rate %}<p class="hint">الآن 10$ = <bdi>{{ "{:,.2f}".format(10 * bot.syp_rate|float / (100 if bot.agent_currency == 'NPS100' else 1)) }} NPS</bdi> على المنصة.</p>
-      {% else %}<p class="hint">اختر العملة الموجودة في محفظة الوكيل. كل <bdi>1 NPS</bdi> = 100 ليرة قديمة.</p>{% endif %}
+      <p class="hint">اختر العملة الموجودة في محفظة الوكيل.{% if bot.agent_currency == 'USD' %} تُحسب المبالغ من سعر الدولار: <bdi>$1 = {{ bot.syp_rate|per_dollar }} NPS</bdi>.{% endif %}</p>
       <label class="row-gap" data-tour="bot-auto" style="display:flex;gap:10px;align-items:center;min-height:44px">
         <input type="checkbox" name="auto_transfer" value="1" style="width:20px;height:20px;flex:none;margin:0" {{ 'checked' if bot.auto_transfer }}>
         <span>ربط الشحن والسحب بحسابات اللاعبين على المنصة</span></label>
@@ -166,15 +213,14 @@
       <button type="submit" class="ghost sm" data-tour="bot-test" name="then" value="test">حفظ واختبار الاتصال</button>
     </section>
   <section class="card">
-    <div class="card-head" data-tour="bot-limits"><div><h2>الحدود والرسوم لهذا البوت</h2><p>سعر الدولار يأتي من الـ API: {{ bot.syp_rate|num }}</p></div></div>
+    <div class="card-head" data-tour="bot-limits"><div><h2>الحدود والرسوم لهذا البوت</h2><p>كل المبالغ بـ NPS.</p></div></div>
     <div class="form-grid">
-      <div class="field"><label for="b-mind">أدنى شحن $</label><input id="b-mind" name="min_deposit" type="number" step="0.01" min="0" inputmode="decimal" required value="{{ bot.min_deposit }}"></div>
-      <div class="field"><label for="b-maxd">أعلى شحن $</label><input id="b-maxd" name="max_deposit" type="number" step="0.01" min="0" inputmode="decimal" required value="{{ bot.max_deposit }}"></div>
+      <div class="field"><label for="b-mind">أدنى شحن</label><input id="b-mind" name="min_deposit" type="number" step="0.01" min="0" inputmode="decimal" required value="{{ bot.min_deposit }}"></div>
+      <div class="field"><label for="b-maxd">أعلى شحن</label><input id="b-maxd" name="max_deposit" type="number" step="0.01" min="0" inputmode="decimal" required value="{{ bot.max_deposit }}"></div>
       <div class="field"><label for="b-fee">رسوم السحب %</label><input id="b-fee" name="withdraw_fee" type="number" step="0.01" min="0" inputmode="decimal" required value="{{ bot.withdraw_fee }}"></div>
-      <div class="field"><label for="b-minw">أدنى سحب $</label><input id="b-minw" name="min_withdraw" type="number" step="0.01" min="0" inputmode="decimal" required value="{{ bot.min_withdraw }}"></div>
-      <div class="field"><label for="b-maxw">أعلى سحب $</label><input id="b-maxw" name="max_withdraw" type="number" step="0.01" min="0" inputmode="decimal" required value="{{ bot.max_withdraw }}"></div>
+      <div class="field"><label for="b-minw">أدنى سحب</label><input id="b-minw" name="min_withdraw" type="number" step="0.01" min="0" inputmode="decimal" required value="{{ bot.min_withdraw }}"></div>
+      <div class="field"><label for="b-maxw">أعلى سحب</label><input id="b-maxw" name="max_withdraw" type="number" step="0.01" min="0" inputmode="decimal" required value="{{ bot.max_withdraw }}"></div>
     </div>
-    <p class="hint">بيانات ShamCash واحدة لكل البوتات، وتعدّلها من <a class="link" href="/settings">صفحة ShamCash</a>.</p>
   </section>
   </div>
   <div class="form-foot row-gap"><button type="submit" data-tour="bot-save">حفظ الإعدادات</button></div>
@@ -216,7 +262,7 @@
       {% for a in (bot.adjustments or [])[:50] %}
       <tr>
         <td class="primary" data-label="اللاعب"><bdi>{{ a.player }}</bdi></td>
-        <td class="n" data-label="المبلغ"><b class="{{ 'ok' if a.amount > 0 else 'err' }}">{{ a.amount|usd }}</b></td>
+        <td class="n" data-label="المبلغ"><b class="{{ 'ok' if a.amount > 0 else 'err' }}">{{ a.amount|nps }}</b></td>
         <td data-label="السبب"><bdi>{{ a.reason }}</bdi>{% if a.by %}<span class="meta">بواسطة <bdi>{{ a.by }}</bdi></span>{% endif %}</td>
         <td data-label="الوقت">{{ a.time|when }}</td>
       </tr>
@@ -264,7 +310,7 @@
 
 <section class="card row-gap danger-zone">
   <div class="card-head"><div><h2>حذف البوت</h2><p>يتوقف البوت، ويُحذف حساب الكاشير إذا لم يبق له بوت آخر. لا يمكن التراجع من اللوحة.</p></div></div>
-  {% if owed > 0 %}<div class="notice warn"><svg class="icon"><use href="#i-alert"/></svg><div>للاعبين في هذا البوت أرصدة مجموعها <b>{{ owed|usd }}</b>. ادفعها قبل الحذف.</div></div>{% endif %}
+  {% if owed > 0 %}<div class="notice warn"><svg class="icon"><use href="#i-alert"/></svg><div>للاعبين في هذا البوت أرصدة مجموعها <b>{{ owed|nps }}</b>. ادفعها قبل الحذف.</div></div>{% endif %}
   <form method="post" action="/bots/{{ bot.id }}/delete">
     <label for="m-del">للتأكيد اكتب اسم البوت: <b><bdi>{{ bot.name }}</bdi></b></label>
     <input id="m-del" name="confirm_name" required autocomplete="off">

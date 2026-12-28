@@ -18,9 +18,9 @@ from app import agent, runner, texts  # noqa: E402
 D = runner.DATA
 NOW = runner.now_local()
 T = lambda hours: (NOW - timedelta(hours=hours)).strftime("%Y-%m-%d %H:%M")
-PEOPLE = [("lina_sy", "لينا حداد", 320), ("abu_khaled", "أبو خالد", 1450.5), ("sara_h", "سارة حمود", 75),
-          ("omar_k", "عمر قباني", 0), ("rami88", "رامي سليمان", 940)]
-SECRET = "SHAMCASH-DEMO-0001"
+PEOPLE = [("lina_sy", "لينا حداد", 32000), ("abu_khaled", "أبو خالد", 145050), ("sara_h", "سارة حمود", 7500),
+          ("omar_k", "عمر قباني", 0), ("rami88", "رامي سليمان", 94000)]
+SECRET, USDT = "SHAMCASH-DEMO-0001", "TDemoAddressForScreenshotsXXXXXXXX"
 
 
 def bot(n, name):
@@ -29,31 +29,32 @@ def bot(n, name):
                for i, (u, full, bal) in enumerate(PEOPLE)}
     who = lambda i: {"player": PEOPLE[i][0], "telegram_id": 700100 + n * 10 + i}
     base = dict(id=f"b{n}", name=name, token="", tg_name=["dogs_damascus_bot", "dogs_aleppo_bot"][n - 1], status="running", created=T(700), cashier_user=["cashier_damascus", "cashier_aleppo"][n - 1],
-                syp_rate=13250.0, rate_sell=13250.0, rate_buy=13100.0, min_deposit=10, max_deposit=5000, min_withdraw=50,
-                max_withdraw=5000, withdraw_fee=5,
+                syp_rate=13250.0, rate_sell=13250.0, rate_buy=13100.0, min_deposit=500, max_deposit=500000, min_withdraw=2000,
+                max_withdraw=500000, withdraw_fee=5, unit="NPS", shamcash_secret1=SECRET, shamcash_api_key="x", shamcash_unit="NPS",
+                syriatel_account="0900000001", whish_account="70000001", usdt_address=USDT, usdt_network="TRC20", channel1="@dogs_demo_news",
                 agent_base_url="https://agents.example.com", agent_username="agent_demo", agent_password="x", agent_currency="NPS100", auto_transfer=True,
                 players=players, bot_deposits=[], withdraws=[], transfers=[], support=[], actions=[], adjustments=[])
-    old = [{"id": f"o{n}{k}", **who(k % 5), "amount": a, "credit_usd": a, "credited": a, "bonus": 0, "tx_id": f"4418{n}20{k}", "status": "approved",
-            "reason": "", "check": {}, "time": T(h), "approved_at": T(h)} for k, (a, h) in enumerate([(120, 1), (260, 26), (180, 50), (340, 74), (90, 98), (210, 122), (150, 146)])]
+    old = [{"id": f"o{n}{k}", **who(k % 5), "amount": a, "credit": a, "credited": a, "bonus": 0, "method": "shamcash", "tx_id": f"4418{n}20{k}", "status": "approved",
+            "reason": "", "check": {}, "time": T(h), "approved_at": T(h)} for k, (a, h) in enumerate([(12000, 1), (26000, 26), (18000, 50), (34000, 74), (9000, 98), (21000, 122), (15000, 146)])]
     base["bot_deposits"] = old
     if n == 2:
         return base
-    dep = lambda i, k, usd, credit, status, reason, check, h: {"id": k, **who(i), "amount": usd, "credit_usd": credit, "tx_id": f"44190{k[1]}73", "status": status,
-                                                                 "reason": reason, "check": check, "time": T(h), "site_account": PEOPLE[i][0]}
+    dep = lambda i, k, amount, credit, status, reason, check, h, **x: {"id": k, **who(i), "amount": amount, "credit": credit, "method": "shamcash", "tx_id": f"44190{k[1]}73", "status": status,
+                                                                 "reason": reason, "check": check, "time": T(h), "site_account": PEOPLE[i][0], **x}
     base["bot_deposits"] = [
-        dep(0, "d1", 100, 100, "verified", "", {"amount": 1325000, "currency": "SYP"}, .1),
-        dep(1, "d2", 200, 150, "mismatch", "المرسل فعلياً ≈ 150.00$ فقط", {"amount": 1987500, "currency": "SYP"}, .4),
-        dep(2, "d3", 50, 50, "pending", "العملية غير موجودة", {}, .8), *old]
+        dep(0, "d1", 10000, 10000, "verified", "", {"amount": 10000, "currency": "SYP"}, .1),
+        dep(1, "d2", 20000, 15000, "mismatch", "المرسل فعلياً ≈ 15,000 NPS فقط", {"amount": 15000, "currency": "SYP"}, .4),
+        dep(2, "d3", 5300, 5300, "pending", "USDT لا يُفحص تلقائياً. تأكد من وصول المبلغ بنفسك", {}, .8, method="usdt", network="TRC20", pay_amount=40, pay_currency="USDT"), *old]
     wd = lambda i, k, a, st, h: {"id": k, **who(i), "amount": a, "fee": a * .05, "net": a * .95, "destination": f"SC-90218{i}7", "status": st, "time": T(h), **({"decided_at": T(h - .3)} if st != "pending" else {})}
-    base["withdraws"] = [wd(4, "w1", 300, "pending", .3), wd(1, "w2", 120, "pending", .9), wd(0, "w3", 80, "paid", 2), wd(2, "w4", 60, "rejected", 28)]
+    base["withdraws"] = [wd(4, "w1", 30000, "pending", .3), wd(1, "w2", 12000, "pending", .9), wd(0, "w3", 8000, "paid", 2), wd(2, "w4", 6000, "rejected", 28)]
     tr = lambda i, k, a, st, h, reason="", **x: {"id": k, "deposit_id": k, **who(i), "account": PEOPLE[i][0], "amount": a, "status": st, "time": T(h), "reason": reason, **x}
-    base["transfers"] = [tr(0, "t1", 120, "unclear", .5, "لم تصل إجابة من المنصة"),
-                         tr(1, "t2", 90, "unclear", .7, "لم تصل إجابة من المنصة", direction="in", fee=4.5, destination="SC-9021817"),
-                         tr(4, "t3", 60, "failed", 1.5, "رصيد الوكيل لا يكفي"), tr(2, "t4", 180, "sent", 3)]
-    base["support"] = [{"id": "s1", **who(2), "text": "مرحبا، شحنت 50$ ولم يصل الرصيد بعد. رقم العملية 44190373", "time": T(.6)},
+    base["transfers"] = [tr(0, "t1", 12000, "unclear", .5, "لم تصل إجابة من المنصة"),
+                         tr(1, "t2", 9000, "unclear", .7, "لم تصل إجابة من المنصة", direction="in", fee=450, destination="SC-9021817"),
+                         tr(4, "t3", 6000, "failed", 1.5, "رصيد الوكيل لا يكفي"), tr(2, "t4", 18000, "sent", 3)]
+    base["support"] = [{"id": "s1", **who(2), "text": "مرحبا، شحنت 5300 NPS ولم يصل الرصيد بعد. رقم العملية 44190373", "time": T(.6)},
                        {"id": "s2", **who(0), "text": "متى يصل السحب؟", "time": T(5), "reply": "تم الدفع قبل قليل، تفقد حسابك في ShamCash."}]
-    base["actions"] = [{"time": T(.1 * k), "user": PEOPLE[k % 5][0], "text": ["💳 شحن ShamCash", "💰 الأرصدة", "💸 سحب"][k % 3]} for k in range(9)]
-    base["adjustments"] = [{"time": T(6), "player": "lina_sy", "telegram_id": 1, "amount": 20, "reason": "تعويض عن تأخير", "by": "owner"}]
+    base["actions"] = [{"time": T(.1 * k), "user": PEOPLE[k % 5][0], "text": ["💳 شحن", "💰 الأرصدة", "💸 سحب"][k % 3]} for k in range(9)]
+    base["adjustments"] = [{"time": T(6), "player": "lina_sy", "telegram_id": 1, "amount": 2000, "reason": "تعويض عن تأخير", "by": "owner"}]
     return base
 
 
@@ -61,13 +62,13 @@ put = lambda name, data: (D / name).write_text(json.dumps(data, ensure_ascii=Fal
 put("bots.json", {"b1": bot(1, "Dogs Bet دمشق"), "b2": bot(2, "Dogs Bet حلب")})
 man = lambda k, p, a, c, st, h, note="": {"id": f"m{k}", "player": p, "amount": a, "currency": c, "tx_id": f"5520{k}81", "method": "ShamCash", "note": note,
                                           "cashier": "cashier_damascus", "status": st, "time": T(h), "approved_at": T(h)}
-put("deposits.json", [man(1, "hassan_m", 75, "USD", "pending", .2, "دفع في المكتب"), man(2, "maya_r", 662500, "SYP", "approved", 1),
-                      man(3, "ziad_7", 40, "USD", "rejected", 3)])
+put("deposits.json", [man(1, "hassan_m", 7500, "NPS", "pending", .2, "دفع في المكتب"), man(2, "maya_r", 662500, "SYP", "approved", 1),
+                      man(3, "ziad_7", 4000, "NPS", "rejected", 3)])
 put("offers.json", [{"id": "o1", "title": "بونص أول شحن", "code": "WELCOME10", "kind": "percent", "value": 10, "max_uses": 100, "used": 37, "note": "", "active": True},
-                    {"id": "o2", "title": "هدية العيد", "code": "EID5", "kind": "fixed", "value": 5, "max_uses": 50, "used": 50, "note": "", "active": False}])
+                    {"id": "o2", "title": "هدية العيد", "code": "EID5", "kind": "fixed", "value": 500, "unit": "NPS", "max_uses": 50, "used": 50, "note": "", "active": False}])
 RATE = {"buy": 13100, "sell": 13250, "timestamp": NOW.isoformat()}
-put("settings.json", {"syp_rate": 13250.0, "rate_sell": 13250.0, "rate_buy": 13100.0, "rate_side": "sell", "rate_updated": NOW.isoformat(), "min_deposit": 10,
-                      "max_deposit": 5000, "min_withdraw": 50, "max_withdraw": 5000, "withdraw_fee": 5, "shamcash_secret1": SECRET, "shamcash_api_key": "x"})
+put("settings.json", {"unit": "NPS", "syp_rate": 13250.0, "rate_sell": 13250.0, "rate_buy": 13100.0, "rate_side": "sell", "rate_updated": NOW.isoformat(), "min_deposit": 500,
+                      "max_deposit": 500000, "min_withdraw": 2000, "max_withdraw": 500000, "withdraw_fee": 5})
 
 
 async def start_bot(bot_id, info):
@@ -81,10 +82,10 @@ async def notify(bot_id, telegram_id, text, keyboard=None):
 
 SENT = []
 runner.start_bot, runner.notify = start_bot, notify
-runner.verify_shamcash = lambda tx: {"ok": True, "amount": 1325000, "currency": "SYP"}
+runner.verify_shamcash = lambda info, tx: {"ok": True, "amount": 10000, "currency": "SYP"}
 runner._register_on_platform = lambda *a: (True, "✅ الحساب جاهز على الموقع.")
 runner.make_site_password = lambda: "Demo-7Kq2!"
-agent.player_balance = lambda *a: 420.0
+agent.player_balance = lambda *a: 42000.0
 agent.take_from_player = agent.send_to_player = lambda *a: None
 from app import main  # noqa: E402
 
@@ -121,8 +122,8 @@ if os.getenv("DEMO_EMPTY"):  # a panel on its first day, for check-tour.sh
 SCRIPTS = {
     "start": ["/start"],
     "account": ["👤 إنشاء حساب", "lina_2027"],
-    "deposit": ["💳 شحن ShamCash", "100", "44990173"],
-    "withdraw": ["💸 سحب", "100", "SC-9021807", "✅ تأكيد"],
+    "deposit": ["💳 شحن", "ShamCash", "10000", "44990173"],
+    "withdraw": ["💸 سحب", "10000", "ShamCash", "SC-9021807", "✅ تأكيد"],
 }
 CSS = """body{margin:0;font:15px/1.55 'IBM Plex Sans Arabic',sans-serif;background:#dfe7ee}#chat{width:390px;box-sizing:border-box;padding:14px 12px 12px}
 .b{width:fit-content;max-width:84%;padding:8px 12px;border-radius:14px;margin:0 0 9px;background:#fff;white-space:pre-line;color:#15202b}
