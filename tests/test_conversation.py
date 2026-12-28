@@ -37,7 +37,7 @@ class FakeTelegram(BaseSession):
         yield b""
 
     def to(self, user_id):
-        return [m.text for m in self.sent if m.chat_id == user_id]
+        return [re.sub("[\u2066\u2069]", "", m.text) for m in self.sent if m.chat_id == user_id]
 
 
 @pytest.fixture
@@ -45,15 +45,14 @@ def tg(monkeypatch):
     """say(text) sends a message as player 7 and returns the bot's last answer to them."""
     session = FakeTelegram()
     bot = Bot("42:TEST", session=session, default=DefaultBotProperties(parse_mode="HTML"))
-    info = _bot(min_deposit=5, max_deposit=1000, )
-    monkeypatch.setitem(main.SETTINGS, "shamcash_secret1", "PAY-HERE")
+    info = _bot(min_deposit=5, max_deposit=1000, shamcash_secret1="PAY-HERE")
     info["players"]["7"]["name"] = "<b>Ali"
     monkeypatch.setitem(runner._bots, "b1", bot)
     monkeypatch.setitem(main.SETTINGS, "owner_telegram_id", str(OWNER))
     runner.bind(main.BOTS, main.SETTINGS)
     runner._states.clear()
     runner.STATES.unlink(missing_ok=True)
-    monkeypatch.setattr(runner, "verify_shamcash", lambda tx: {"ok": True, "amount": 130000, "currency": "SYP"})
+    monkeypatch.setattr(runner, "verify_shamcash", lambda info, tx: {"ok": True, "amount": 1000, "currency": "SYP"})
 
     class Tg:
         def __init__(self):
@@ -128,7 +127,7 @@ def test_photos_stickers_and_unknown_text(tg):
 
 
 @pytest.mark.parametrize("text,value", [
-    ("50", 50), ("12.5$", 12.5), ("1,000", 1000), ("٥٠", 50), ("50 دولار", 50), ("\u200f20", 20),
+    ("50", 50), ("12.5 NPS", 12.5), ("1,000", 1000), ("٥٠", 50), ("50 nps", 50), ("50$", None), ("50 دولار", None), ("50 USD", None), ("\u200f20", 20),
     ("abc", None), ("-5", None), ("nan", None), ("1e3", None), ("10,5", None), ("", None), ("9" * 400, None),
 ])
 def test_amounts(text, value):
@@ -157,17 +156,17 @@ def test_a_crash_is_answered(tg, monkeypatch):
 
 def test_withdraw_shows_everything_then_needs_confirm(tg):
     intro = tg.say("سحب")
-    assert "100$" in intro and "من 5$ إلى 1,000$" in intro and "10%" in intro
+    assert "100 NPS" in intro and "من 5 NPS إلى 1,000 NPS" in intro and "10%" in intro
     summary = tg.to_withdraw_confirm()
-    for part in ("رصيدك: 100$", "من 5$ إلى 1,000$", "المبلغ: 50$", "(10%): 5$", "<b>45$</b>", "ACC-1234"):
+    for part in ("رصيدك: 100 NPS", "من 5 NPS إلى 1,000 NPS", "المبلغ: 50 NPS", "(10%): 5 NPS", "<b>45 NPS</b>", "ACC-1234"):
         assert part in summary
     assert tg.buttons() == ["✅ تأكيد", "❌ إلغاء"]
     assert tg.player["balance"] == 100 and tg.info["withdraws"] == []  # nothing held yet
     tg.say("yes")
     assert tg.info["withdraws"] == []
-    assert "45$" in tg.say("✅ تأكيد")
+    assert "45 NPS" in tg.say("✅ تأكيد")
     assert tg.player["balance"] == 50 and len(tg.info["withdraws"]) == 1
-    assert "45$" in tg.session.to(OWNER)[-1] and "ACC-1234" in tg.session.to(OWNER)[-1]
+    assert "45 NPS" in tg.session.to(OWNER)[-1] and "ACC-1234" in tg.session.to(OWNER)[-1]
 
 
 def test_double_tap_on_confirm_withdraws_once(tg):
@@ -187,7 +186,7 @@ def test_balance_is_checked_again_on_confirm(tg):
 def test_a_new_fee_is_shown_before_it_is_charged(tg):
     tg.to_withdraw_confirm()
     tg.info["withdraw_fee"] = 20
-    assert "<b>40$</b>" in tg.say("✅ تأكيد") and tg.info["withdraws"] == []
+    assert "<b>40 NPS</b>" in tg.say("✅ تأكيد") and tg.info["withdraws"] == []
     tg.say("✅ تأكيد")
     assert tg.info["withdraws"][0]["net"] == 40
 
@@ -202,11 +201,11 @@ def test_not_enough_balance_is_said_at_the_start(tg):
 
 def test_deposit_is_saved_and_the_owner_is_told(tg):
     tg.say("شحن ShamCash")
-    assert "PAY-HERE" in tg.say("10") and "130,000" in tg.session.to(7)[-1]
+    assert "PAY-HERE" in tg.say("10") and "1,000 ليرة قديمة" in tg.session.to(7)[-1]
     assert "تم التحقق" in tg.say("TX-1")
     assert tg.player["balance"] == 100  # only the owner's approval adds money
     note = tg.session.to(OWNER)[-1]
-    assert "TX-1" in note and "10$" in note and "&lt;b&gt;Ali" in note
+    assert "TX-1" in note and "10 NPS" in note and "&lt;b&gt;Ali" in note
     c = _client()
     for _ in range(2):
         c.post(f"/bots/b1/deposits/{tg.info['bot_deposits'][0]['id']}/approve")
@@ -248,7 +247,7 @@ def test_history_shows_own_rows_with_status_newest_first(tg):
     ]
     text = tg.say("📜 سجل عملياتي")
     assert "777" not in text and "تم الدفع" in text and "قيد المراجعة" in text and "أُعيد" in text
-    assert text.index("40$") < text.index("22$") < text.index("30$") < text.index("5$</b> (")
+    assert text.index("40 NPS") < text.index("22 NPS") < text.index("30 NPS") < text.index("5 NPS</b> (")
     tg.info["bot_deposits"] = tg.info["withdraws"] = []
     assert tg.say("سجل عملياتي") == texts.NO_HISTORY
 
@@ -312,9 +311,6 @@ def test_owner_id_setting(tg):
     for bad in ("@me", "-100123456", "12"):
         assert "owner=bad" in save(bad)
     assert main.SETTINGS["owner_telegram_id"] == "123456"
-    c.post("/settings", data={"shamcash_secret1": "x"})  # the other form on the page doesn't clear it
-    assert main.SETTINGS["owner_telegram_id"] == "123456"
-    main.SETTINGS["shamcash_secret1"] = ""
     runner._bots.clear()
     assert "owner=missed" in save("123456")
     assert "owner=off" in save("") and main.SETTINGS["owner_telegram_id"] == ""

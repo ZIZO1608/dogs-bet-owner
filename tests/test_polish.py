@@ -121,6 +121,6 @@ def test_friendly_error_pages():
 
 def test_display_filters():
     assert main.num_filter(13250.0) == "13,250" and main.num_filter(40.5) == "40.5" and main.num_filter(None) == "0"
-    assert main.usd_filter(1250) == '<bdi dir="ltr">1,250.00$</bdi>'
+    assert main.nps_filter(1250) == '<bdi dir="ltr">1,250 NPS</bdi>' and main.per_dollar_filter(13250) == "132.50"
     assert "2026-01-02 06:04" in main.when_filter("2026-01-02T03:04:05Z")  # shown in Syria time
     assert "<script>" not in main.when_filter("<script>")

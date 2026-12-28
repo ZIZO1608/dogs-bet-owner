@@ -8,7 +8,7 @@ from tests.test_panel import _bot, _client, clean_state, main, runner  # noqa: F
 def _rows():
     who = {"player": "p7", "telegram_id": 7, "time": "2026-01-01 10:00"}
     return {
-        "bot_deposits": [{"id": "d1", **who, "amount": 50, "credit_usd": 40, "tx_id": "T1", "status": "verified"}],
+        "bot_deposits": [{"id": "d1", **who, "amount": 50, "credit": 40, "tx_id": "T1", "status": "verified"}],
         "withdraws": [{"id": "w1", **who, "amount": 30, "fee": 3, "net": 27, "destination": "SC-1", "status": "pending"}],
         "support": [{"id": "s1", **who, "text": "hello-from-p7"}],
     }
@@ -60,7 +60,7 @@ def test_approves_and_pays_for_the_own_bot(two_bots):
     assert saved["withdraws"][0]["by"] == "ali" and saved["bot_deposits"][0]["by"] == "ali"
     home = _client().get("/").text  # the owner sees what the cashier did today
     row = home[home.index('data-label="الاسم">ali'):].split("</tr>")[0]
-    assert "40.00$" in row and "27.00$" in row
+    assert "40 NPS" in row and "27 NPS" in row
     assert "ali" in _client().get("/withdraws?status=paid").text.split("<tbody>")[1]
 
 

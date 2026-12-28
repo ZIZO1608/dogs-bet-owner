@@ -40,8 +40,8 @@
           <span class="meta"><bdi dir="ltr">@{{ p.username }}</bdi> · <span class="mono">{{ item.key }}</span></span>
         </td>
         <td data-label="البوت">{{ item.bot.name }}</td>
-        <td class="n" data-label="الرصيد" data-tour="pl-balance"><b>{{ (p.balance or 0)|usd }}</b></td>
-        <td class="n" data-label="مجموع الشحن">{{ (item.deposited)|usd }} <span class="meta">{{ item.deposits }} عملية</span></td>
+        <td class="n" data-label="الرصيد" data-tour="pl-balance"><b>{{ (p.balance or 0)|nps }}</b></td>
+        <td class="n" data-label="مجموع الشحن">{{ (item.deposited)|nps }} <span class="meta">{{ item.deposits }} عملية</span></td>
         <td class="n" data-label="الحسابات">{{ (p.accounts or [])|length }}</td>
         <td data-label="الحالة">{% if p.banned %}<span class="pill bad">موقوف</span>{% else %}<span class="pill ok">نشط</span>{% endif %}</td>
         <td class="acts" data-label="">

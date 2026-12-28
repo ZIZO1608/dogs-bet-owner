@@ -20,7 +20,7 @@ OPENS = {
 OWNER_ONLY = [("/bots/new", {"name": "x"}), ("/bots/main", {"token": "1:x"}), ("/bots/main/remove", {}), ("/bots/auto/x/cancel", {}),
               ("/bots/b1/settings", {"withdraw_fee": 1}), ("/bots/b1/identity", {"name": "x"}), ("/bots/b1/restart", {}),
               ("/bots/b1/cashier/reset", {}), ("/bots/b1/delete", {"confirm_name": "Test"}), ("/bots/b1/transfers/t1/arrived", {}),
-              ("/bots/b1/transfers/t1/refund", {}), ("/bots/b1/agent/test", {}), ("/settings", {"shamcash_secret1": "x"}),
+              ("/bots/b1/transfers/t1/refund", {}), ("/bots/b1/agent/test", {}), ("/bots/b1/pay", {"shamcash_secret1": "x"}),
               ("/settings/owner", {"owner_telegram_id": "123456"}), ("/team", {"username": "friend"}),
               ("/team/sub1/save", {"can": "players"}), ("/team/sub1/reset", {}), ("/team/sub1/delete", {})]
 
@@ -37,7 +37,7 @@ def world(monkeypatch):
     main.SUBS.clear()
     who = {"player": "p7", "telegram_id": 7, "time": "2026-01-01 10:00"}
     _bot(cashier_user="ali", status="error: TELEGRAMERROR", **SECRETS,
-         bot_deposits=[{"id": "d1", **who, "amount": 50, "credit_usd": 40, "tx_id": "T1", "status": "verified"}],
+         bot_deposits=[{"id": "d1", **who, "amount": 50, "credit": 40, "tx_id": "T1", "status": "verified"}],
          withdraws=[{"id": "w1", **who, "amount": 30, "fee": 3, "net": 27, "destination": "SC-1", "status": "pending"}],
          support=[{"id": "s1", **who, "text": "help"}],
          transfers=[{"id": "t1", **who, "amount": 10, "account": "x", "deposit_id": "d", "status": "unclear"}])

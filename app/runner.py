@@ -16,10 +16,13 @@ from zoneinfo import ZoneInfo
 
 from aiogram import Bot, Dispatcher, F
 from aiogram.client.default import DefaultBotProperties
-from aiogram.types import ErrorEvent, FSInputFile, KeyboardButton, Message, ReplyKeyboardMarkup
+from aiogram.exceptions import TelegramBadRequest
+from aiogram.types import (
+    CallbackQuery, ErrorEvent, FSInputFile, InlineKeyboardButton, InlineKeyboardMarkup, KeyboardButton, Message, ReplyKeyboardMarkup,
+)
 from aiogram.utils.token import TokenValidationError, validate_token
 
-from app import agent, texts
+from app import agent, pay, texts
 
 log = logging.getLogger("dogs.runner")
 DATA = Path(os.getenv("DATA_DIR", "/app/data"))
@@ -39,7 +42,7 @@ LOGOS.mkdir(parents=True, exist_ok=True)
 _tasks: dict[str, asyncio.Task] = {}
 _bots: dict[str, Bot] = {}
 _store: dict = {}
-_defaults: dict = {}  # the panel's general settings; its ShamCash values are used by every bot
+_defaults: dict = {}  # the panel's general settings; the owner's Telegram ID is here
 
 try:
     LOCAL_TZ = ZoneInfo(os.getenv("PANEL_TZ") or "Asia/Damascus")
@@ -70,16 +73,6 @@ def bind(bots: dict, defaults: dict | None = None) -> None:
     _store = bots
     if defaults is not None:
         _defaults = defaults
-
-
-def shamcash_secrets() -> list[str]:
-    """One ShamCash account for every bot and cashier: the values from the ShamCash page."""
-    found = [str(_defaults.get(f"shamcash_secret{i}") or "").strip() for i in (1, 2, 3)]
-    return [value for value in found if value]
-
-
-def shamcash_api_key() -> str:
-    return str(_defaults.get("shamcash_api_key") or "").strip()
 
 
 def log_action(info: dict, user: str, text: str) -> None:
@@ -160,7 +153,7 @@ def _keyboard(*rows: list[str]) -> ReplyKeyboardMarkup:
 def menu() -> ReplyKeyboardMarkup:
     return _keyboard(
         ["👤 إنشاء حساب", "📂 حساباتي"],
-        ["💳 شحن ShamCash", "💸 سحب"],
+        ["💳 شحن", "💸 سحب"],
         ["💰 الأرصدة", "📜 سجل عملياتي"],
         ["🎁 كوبون", "💬 الدعم"],
     )
@@ -352,7 +345,7 @@ def redeem_coupon(info: dict, player: dict, code_text: str) -> tuple[bool, str]:
         message = f"✅ تم تفعيل {offer.get('title')}: بونص {texts.num(value)}% على شحنتك القادمة."
     else:
         player["balance"] = _money(_money(player.get("balance")) + value)
-        message = f"✅ تم تفعيل {offer.get('title')}: أُضيف {texts.usd(value)} لرصيدك. رصيدك الآن {texts.usd(player['balance'])}"
+        message = f"✅ تم تفعيل {offer.get('title')}: أُضيف {texts.nps(value)} لرصيدك. رصيدك الآن {texts.nps(player['balance'])}"
     used_codes.append(code)
     offer["used"] = int(offer.get("used", 0)) + 1
     save_offers(offers)
@@ -360,7 +353,7 @@ def redeem_coupon(info: dict, player: dict, code_text: str) -> tuple[bool, str]:
 
 
 def apply_deposit_bonus(player: dict | None, credit: float) -> float:
-    """Extra USD from a pending percent coupon; removes the coupon once used."""
+    """Extra NPS from a pending percent coupon; removes the coupon once used."""
     if not player or not player.get("deposit_bonus"):
         return 0.0
     bonus = player.pop("deposit_bonus")
@@ -371,10 +364,16 @@ def _limits(info: dict) -> tuple[float, float]:
     return float(info.get("min_deposit") or 1), float(info.get("max_deposit") or 100000)
 
 
-def verify_shamcash(transaction_id: str) -> dict:
-    api_key = shamcash_api_key()
+def verify_payment(info: dict, method: str, tx_id: str) -> dict:
+    if method != "shamcash":
+        return {"ok": False, "error": f"{pay.label(method)} لا يُفحص تلقائياً. تأكد من وصول المبلغ بنفسك"}
+    return verify_shamcash(info, tx_id)
+
+
+def verify_shamcash(info: dict, transaction_id: str) -> dict:
+    api_key = str(info.get("shamcash_api_key") or "").strip()
     if not api_key:
-        return {"ok": False, "error": "ضع ShamCash API key في صفحة ShamCash"}
+        return {"ok": False, "error": "ضع ShamCash API key في صفحة البوت"}
     req = urllib.request.Request(
         "https://api.payment-api.shop/api/sham/transaction",
         data=json.dumps({"transactionId": transaction_id}).encode(),
@@ -414,7 +413,8 @@ def _money(value) -> float:
 
 ARABIC_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹٫٬", "01234567890123456789.,")
 AMOUNT_RE = re.compile(r"\d{1,9}(\.\d+)?")
-TX_RE = re.compile(r"[A-Za-z0-9._/-]{4,64}")
+TX_RE = re.compile(r"[A-Za-z0-9._/-]{4,80}")
+HASH_RE = re.compile(r"(?:0x)?[0-9a-fA-F]{64}(?![0-9a-zA-Z])")  # a USDT transfer; people often paste the whole link
 
 
 def _visible(text: str) -> str:
@@ -423,9 +423,9 @@ def _visible(text: str) -> str:
 
 
 def parse_amount(text: str) -> float | None:
-    """"50", "12.5$", "1,000" and "٥٠" are fine. Anything unclear is None, never a guess."""
+    """"50", "12.5 NPS", "1,000" and "٥٠" are fine. Anything unclear is None, never a guess: "50$" is not 50 NPS."""
     value = _visible(text).translate(ARABIC_DIGITS)
-    value = re.sub(r"\$|usd|دولار|\s", "", value, flags=re.IGNORECASE)
+    value = re.sub(r"nps|\s", "", value, flags=re.IGNORECASE)
     if re.fullmatch(r"\d{1,3}(,\d{3})+(\.\d+)?", value):
         value = value.replace(",", "")
     return _money(value) if AMOUNT_RE.fullmatch(value) else None
@@ -433,21 +433,27 @@ def parse_amount(text: str) -> float | None:
 
 def clean_tx(tx_id: str) -> str:
     """One spelling per transaction: "#123", "١٢٣" and "12 3" are all 123, so none of them can be used twice."""
-    return re.sub(r"[\s#]", "", _visible(str(tx_id)).translate(ARABIC_DIGITS))
+    text = re.sub(r"[\s#]", "", _visible(str(tx_id)).translate(ARABIC_DIGITS))
+    found = HASH_RE.search(text)
+    return found.group() if found else text
+
+
+def _tx_key(tx_id) -> str:
+    return clean_tx(tx_id).upper().removeprefix("0X")
 
 
 def tx_already_used(tx_id: str) -> bool:
-    """A ShamCash transaction ID may be used ONCE, across every bot and the manual deposits page.
+    """A transaction ID may be used ONCE, whatever the method, across every bot and the manual deposits page.
     A rejected request frees the ID again (e.g. the player typed the wrong amount)."""
-    key = clean_tx(tx_id).upper()
+    key = _tx_key(tx_id)
     if not key:
         return False
     for bot in [*(_store or {}).values(), *load_deleted()]:
         for row in bot.get("bot_deposits") or []:
-            if clean_tx(row.get("tx_id", "")).upper() == key and row.get("status") != "rejected":
+            if _tx_key(row.get("tx_id", "")) == key and row.get("status") != "rejected":
                 return True
     for row in load_deposits():
-        if clean_tx(row.get("tx_id", "")).upper() == key and row.get("status") != "rejected":
+        if _tx_key(row.get("tx_id", "")) == key and row.get("status") != "rejected":
             return True
     return False
 
@@ -457,29 +463,37 @@ def _is_usd(currency: str) -> bool:
     return "USD" in c or "$" in c or "دولار" in c
 
 
-def judge_transfer(info: dict, typed_usd: float, check: dict) -> tuple[str, float, str]:
+def judge_transfer(info: dict, typed: float, check: dict) -> tuple[str, float, str]:
     """Compare what the player TYPED with what ShamCash says was really sent.
-    Returns (status, usd_to_credit, reason).
+    Returns (status, NPS to credit, reason).
       verified  - the transfer covers the typed amount -> credit the typed amount
       mismatch  - transfer is smaller -> credit only what was really sent (owner sees a warning)
       pending   - could not verify -> owner must check by hand before approving
     """
     if not check.get("ok"):
-        return "pending", _money(typed_usd), str(check.get("error") or "لم يتم التحقق")
+        return "pending", _money(typed), str(check.get("error") or "لم يتم التحقق")
     try:
         sent = float(check.get("amount") or 0)
     except (TypeError, ValueError):
-        return "pending", _money(typed_usd), "مبلغ غير مفهوم من ShamCash"
-    if _is_usd(str(check.get("currency") or "")):
-        sent_usd = sent
+        return "pending", _money(typed), "مبلغ غير مفهوم من ShamCash"
+    enough = typed * 0.99 - 0.01  # 1% tolerance for rate rounding
+    currency = str(check.get("currency") or "")
+    if _is_usd(currency):
+        rate = pay.nps_per_dollar(info)
+        if not rate:
+            return "pending", _money(typed), "سعر الدولار غير جاهز"
+        got = sent * rate
+    elif "NPS" in currency.upper() or info.get("shamcash_unit") == "NPS":
+        got = sent
     else:
-        rate = float(info.get("syp_rate") or 0)
-        if rate <= 0:
-            return "pending", _money(typed_usd), "سعر الدولار غير جاهز"
-        sent_usd = sent / rate
-    if sent_usd + 0.01 >= typed_usd * 0.99:  # 1% tolerance for rate rounding
-        return "verified", _money(typed_usd), ""
-    return "mismatch", _money(sent_usd), f"المرسل فعلياً ≈ {sent_usd:.2f}$ فقط"
+        got = sent / pay.OLD_PER_NPS
+        # Until the owner says which pounds ShamCash shows, the same number could be the full amount or 1% of it.
+        if info.get("shamcash_unit") != "OLD" and got < enough <= sent:
+            return "pending", _money(typed), (f"وصل {texts.num(sent)} حسب ShamCash. إذا كان الرقم بـ NPS فالمبلغ كامل، وإذا كان "
+                                              "بالليرة القديمة فهو ناقص. افحصه، ثم حدّد عملة ShamCash في صفحة البوت")
+    if got >= enough:
+        return "verified", _money(typed), ""
+    return "mismatch", _money(got), f"المرسل فعلياً ≈ {texts.num(got)} NPS فقط"
 
 
 def _withdraw_limits(info: dict) -> tuple[float, float]:
@@ -492,9 +506,10 @@ def withdraw_quote(info: dict, amount: float) -> tuple[float, float]:
     return fee, _money(amount - fee)
 
 
-def hold_withdraw(info: dict, player: dict, amount: float, destination: str, fee: float | None = None) -> tuple[dict | None, str]:
+def hold_withdraw(info: dict, player: dict, amount: float, destination: str, fee: float | None = None,
+                  paying: dict | None = None) -> tuple[dict | None, str]:
     """Validate limits/balance and take the money out of the player's balance immediately.
-    Returns (row, error_message)."""
+    paying: the method and the amount in its currency (pay.in_method). Returns (row, error_message)."""
     lo, hi = _withdraw_limits(info)
     if amount <= 0 or amount < lo or amount > hi:
         return None, texts.out_of_limits(lo, hi)
@@ -513,6 +528,7 @@ def hold_withdraw(info: dict, player: dict, amount: float, destination: str, fee
         "fee": fee,
         "net": net,
         "destination": destination[:200],
+        **(paying or {}),
         "status": "pending",
         "time": now_local().strftime("%Y-%m-%d %H:%M"),
     }
@@ -579,7 +595,8 @@ def begin_transfer(info: dict, player: dict | None, amount: float, account: str 
     return transfer
 
 
-def begin_site_withdraw(info: dict, player: dict, account: str, amount: float, fee: float, destination: str) -> dict:
+def begin_site_withdraw(info: dict, player: dict, account: str, amount: float, fee: float, destination: str,
+                        paying: dict | None = None) -> dict:
     """Recorded (and saved by the caller) before asking the platform. No balance changes yet."""
     transfer = {
         "id": uuid.uuid4().hex[:8],
@@ -591,6 +608,7 @@ def begin_site_withdraw(info: dict, player: dict, account: str, amount: float, f
         **_site_money(info, _money(amount)),
         "fee": fee,
         "destination": destination,
+        "paying": paying or {},
         "status": "sending",
         "time": now_local().strftime("%Y-%m-%d %H:%M"),
     }
@@ -604,7 +622,7 @@ def settle_site_withdraw(info: dict, transfer: dict) -> tuple[dict | None, str]:
     player = info["players"][str(transfer["telegram_id"])]
     player["balance"] = _money(_money(player.get("balance")) + transfer["amount"])
     transfer["status"] = "sent"
-    return hold_withdraw(info, player, transfer["amount"], transfer["destination"], transfer["fee"])
+    return hold_withdraw(info, player, transfer["amount"], transfer["destination"], transfer["fee"], transfer.get("paying"))
 
 
 async def announce_site_withdraw(bot_id: str, info: dict, transfer: dict, row: dict | None, error: str) -> None:
@@ -778,6 +796,8 @@ class Chat:
             return confirm_kb()
         if step == "deposit_account":
             return _keyboard(*([name] for name in site_accounts(self.player)[-30:]), ["❌ إلغاء"])
+        if step in ("deposit_method", "withdraw_method"):
+            return _keyboard(*([pay.label(m)] for m in chat_methods(self.info)), ["❌ إلغاء"])
         if step == "withdraw_source":
             return _keyboard([f"💰 {BOT_BALANCE}"], *([name] for name in site_accounts(self.player)[-30:]), ["❌ إلغاء"])
         return cancel_kb()
@@ -799,6 +819,15 @@ class Chat:
 
 
 BOT_BALANCE = "رصيد البوت"
+
+
+def chat_methods(info: dict) -> list[str]:
+    """Players are paid the same ways they can pay. ShamCash is always possible for a withdrawal."""
+    return pay.offered(info) or ["shamcash"]
+
+
+def picked_method(chat: Chat) -> str | None:
+    return next((m for m in chat_methods(chat.info) if pay.label(m).lower() == chat.text.lower()), None)
 
 
 # Main menu buttons
@@ -847,6 +876,9 @@ async def start_account(chat: Chat) -> None:
 
 
 async def start_deposit(chat: Chat) -> None:
+    if not pay.offered(chat.info):
+        await chat.done(texts.NO_METHODS)
+        return
     account = None
     if auto_transfer_on(chat.info):
         accounts = site_accounts(chat.player)
@@ -857,11 +889,22 @@ async def start_deposit(chat: Chat) -> None:
             await chat.ask(texts.ASK_ACCOUNT, "deposit_account")
             return
         account = accounts[0]
-    await ask_deposit_amount(chat, account)
+    await ask_deposit_method(chat, account)
 
 
-async def ask_deposit_amount(chat: Chat, account: str | None) -> None:
-    await chat.ask(texts.ask_deposit(*_limits(chat.info), account), "deposit_amount", account=account)
+async def ask_deposit_method(chat: Chat, account: str | None) -> None:
+    methods = pay.offered(chat.info)
+    if len(methods) > 1:
+        await chat.ask(texts.ASK_METHOD, "deposit_method", account=account)
+    elif methods:
+        await ask_deposit_amount(chat, account, methods[0])
+    else:
+        chat.end()
+        await chat.done(texts.NO_METHODS)
+
+
+async def ask_deposit_amount(chat: Chat, account: str | None, method: str) -> None:
+    await chat.ask(texts.ask_deposit(*_limits(chat.info), account, method), "deposit_amount", account=account, method=method)
 
 
 async def start_withdraw(chat: Chat) -> None:
@@ -941,7 +984,15 @@ async def step_deposit_account(chat: Chat) -> None:
     if chat.text not in site_accounts(chat.player):
         await chat.retry(texts.PICK_ACCOUNT)
         return
-    await ask_deposit_amount(chat, chat.text)
+    await ask_deposit_method(chat, chat.text)
+
+
+async def step_deposit_method(chat: Chat) -> None:
+    method = picked_method(chat)
+    if not method or not pay.accounts(chat.info, method):
+        await chat.retry(texts.PICK_METHOD)
+        return
+    await ask_deposit_amount(chat, chat.state.get("account"), method)
 
 
 async def step_deposit_amount(chat: Chat) -> None:
@@ -953,8 +1004,14 @@ async def step_deposit_amount(chat: Chat) -> None:
     if amount <= 0 or amount < lo or amount > hi:
         await chat.retry(texts.out_of_limits(lo, hi))
         return
-    await chat.ask(texts.pay_shamcash(chat.info, amount, shamcash_secrets()), "deposit_tx",
-                   amount=amount, account=chat.state.get("account"))
+    method = chat.state.get("method") or "shamcash"
+    targets, paying = pay.accounts(chat.info, method), pay.in_method(chat.info, method, amount)
+    if not targets or not paying:  # removed in the panel meanwhile, or no usable dollar rate
+        chat.end()
+        await chat.done(texts.METHOD_UNAVAILABLE)
+        return
+    await chat.ask(texts.pay_to(amount, paying, targets), "deposit_tx",
+                   amount=amount, account=chat.state.get("account"), paying=paying)
 
 
 async def step_deposit_tx(chat: Chat) -> None:
@@ -968,9 +1025,10 @@ async def step_deposit_tx(chat: Chat) -> None:
         return
     # The step is kept until the request is saved: if the server restarts here, the player just sends the ID again.
     await chat.message.answer(texts.CHECKING)
-    check = await asyncio.to_thread(verify_shamcash, tx_id)
+    paying = state.get("paying") or {"method": "shamcash"}
+    check = await asyncio.to_thread(verify_payment, info, paying["method"], tx_id)
     # Check again right before saving: another request with the same ID may have
-    # been saved while we were waiting for ShamCash.
+    # been saved while we were waiting for the answer.
     if tx_already_used(tx_id):
         await chat.done(texts.TX_USED)
         return
@@ -981,8 +1039,9 @@ async def step_deposit_tx(chat: Chat) -> None:
         "player": player["username"],
         "telegram_id": player["telegram_id"],
         "amount": typed,
-        "credit_usd": credit,
+        "credit": credit,
         "tx_id": tx_id,
+        **paying,
         "site_account": state.get("account"),
         "status": status,
         "reason": reason,
@@ -1021,7 +1080,24 @@ async def step_withdraw_amount(chat: Chat) -> None:
     if amount > current:
         await chat.retry(texts.low_balance(current))
         return
-    await chat.ask(texts.ASK_DESTINATION, "withdraw_dest", amount=amount, **source)
+    methods = chat_methods(chat.info)
+    if len(methods) > 1:
+        await chat.ask(texts.ASK_RECEIVE_METHOD, "withdraw_method", amount=amount, **source)
+    else:
+        await ask_destination(chat, amount, methods[0])
+
+
+async def step_withdraw_method(chat: Chat) -> None:
+    method = picked_method(chat)
+    if not method:
+        await chat.retry(texts.PICK_METHOD)
+        return
+    await ask_destination(chat, chat.state["amount"], method)
+
+
+async def ask_destination(chat: Chat, amount: float, method: str) -> None:
+    net = pay.network(chat.info) if method == "usdt" else ""
+    await chat.ask(texts.ask_destination(method, net), "withdraw_dest", amount=amount, method=method, network=net, **_source(chat))
 
 
 def _source(chat: Chat) -> dict:
@@ -1029,20 +1105,29 @@ def _source(chat: Chat) -> dict:
     return {k: chat.state[k] for k in ("account", "current") if chat.state.get("account")}
 
 
-async def ask_withdraw_confirm(chat: Chat, amount: float, dest: str, intro: str = "") -> None:
+async def ask_withdraw_confirm(chat: Chat, amount: float, dest: str, method: str, intro: str = "") -> None:
     fee, net = withdraw_quote(chat.info, amount)
+    paying = pay.in_method(chat.info, method, net)
+    if not paying:
+        chat.end()
+        await chat.done(texts.METHOD_UNAVAILABLE)
+        return
+    if chat.state.get("network"):  # the address was checked against this one
+        paying["network"] = chat.state["network"]
     source = _source(chat)
     summary = texts.confirm_withdraw(chat.info, source.get("current", chat.balance), amount, fee, net, dest,
-                                     *_withdraw_limits(chat.info), source.get("account"))
-    await chat.ask(f"{intro}\n\n{summary}".strip(), "withdraw_confirm", amount=amount, destination=dest, net=net, **source)
+                                     *_withdraw_limits(chat.info), source.get("account"), paying)
+    await chat.ask(f"{intro}\n\n{summary}".strip(), "withdraw_confirm", amount=amount, destination=dest, net=net,
+                   paying=paying, network=paying.get("network", ""), **source)
 
 
 async def step_withdraw_dest(chat: Chat) -> None:
     dest = _visible(chat.text)
-    if not 4 <= len(dest) <= 200:
-        await chat.retry(texts.BAD_DESTINATION)
+    method, net = chat.state.get("method") or "shamcash", chat.state.get("network")
+    if not 4 <= len(dest) <= 200 or method == "usdt" and not pay.usdt_address_ok(net, dest):
+        await chat.retry(texts.bad_destination(method, net))
         return
-    await ask_withdraw_confirm(chat, _money(chat.state.get("amount")), dest)
+    await ask_withdraw_confirm(chat, _money(chat.state.get("amount")), dest, method)
 
 
 async def step_withdraw_confirm(chat: Chat) -> None:
@@ -1051,10 +1136,10 @@ async def step_withdraw_confirm(chat: Chat) -> None:
         return
     amount, dest, shown_net = (chat.state.get(k) for k in ("amount", "destination", "net"))
     amount = _money(amount)
-    account = chat.state.get("account")
+    account, paying = chat.state.get("account"), chat.state.get("paying") or {"method": "shamcash"}
     fee, net = withdraw_quote(chat.info, amount)
     if net != shown_net:  # never charge a fee the player didn't see
-        await ask_withdraw_confirm(chat, amount, dest, texts.withdraw_changed())
+        await ask_withdraw_confirm(chat, amount, dest, paying["method"], texts.withdraw_changed())
         return
     # No await between here and save_bots, so a double tap can't create two withdrawals.
     chat.end()
@@ -1063,11 +1148,11 @@ async def step_withdraw_confirm(chat: Chat) -> None:
         if not auto_transfer_on(chat.info) or not lo <= amount <= hi:  # changed in the panel meanwhile
             await chat.done(texts.SITE_UNAVAILABLE if lo <= amount <= hi else texts.out_of_limits(lo, hi))
             return
-        transfer = begin_site_withdraw(chat.info, chat.player, account, amount, fee, dest)
+        transfer = begin_site_withdraw(chat.info, chat.player, account, amount, fee, dest, paying)
         save_bots(_store)
         await finish(_site_withdraw(chat, transfer))
         return
-    row, error = hold_withdraw(chat.info, chat.player, amount, dest)  # re-checks limits and balance
+    row, error = hold_withdraw(chat.info, chat.player, amount, dest, paying=paying)  # re-checks limits and balance
     if row is None:
         await chat.done(error)
         return
@@ -1107,11 +1192,94 @@ async def step_support(chat: Chat) -> None:
 
 
 STEPS = {
-    "account_user": step_account_user, "deposit_account": step_deposit_account, "deposit_amount": step_deposit_amount, "deposit_tx": step_deposit_tx,
-    "withdraw_source": step_withdraw_source, "withdraw_amount": step_withdraw_amount, "withdraw_dest": step_withdraw_dest,
+    "account_user": step_account_user, "deposit_account": step_deposit_account, "deposit_method": step_deposit_method,
+    "deposit_amount": step_deposit_amount, "deposit_tx": step_deposit_tx,
+    "withdraw_source": step_withdraw_source, "withdraw_amount": step_withdraw_amount,
+    "withdraw_method": step_withdraw_method, "withdraw_dest": step_withdraw_dest,
     "withdraw_confirm": step_withdraw_confirm, "coupon": step_coupon, "support": step_support,
 }
 _last_album: dict[int, str] = {}
+
+
+# ── the player must follow the official channels first ────────────────────────
+
+CHANNEL_KEYS = ("channel1", "channel2")
+CHANNEL_RE = re.compile(r"(?:(?:https?://)?(?:t|telegram)\.me/|@)?([A-Za-z][A-Za-z0-9_]{3,31})/?", re.IGNORECASE)
+JOINED_FOR = 300  # seconds before asking Telegram again about someone who had joined
+_joined: dict[tuple[str, int], float] = {}
+_channel_alert: dict[str, float] = {}
+
+
+def channel_name(typed: str) -> str | None:
+    """@name, name or t.me/name → @name. Private invite links can't be checked, so they are refused."""
+    found = CHANNEL_RE.fullmatch(typed.strip())
+    return f"@{found.group(1)}" if found else None
+
+
+def channels(info: dict) -> list[str]:
+    return [info[key] for key in CHANNEL_KEYS if info.get(key)]
+
+
+def forget_joined(bot_id: str) -> None:
+    for key in [key for key in _joined if key[0] == bot_id]:
+        del _joined[key]
+
+
+async def channel_problem(bot_id: str, channel: str) -> str:
+    """Telegram only tells a bot who follows a channel when the bot is an admin there. Empty = fine."""
+    bot = _bots.get(bot_id)
+    if not bot:
+        return "البوت متوقف. شغّله أولاً ثم احفظ"
+    try:
+        me = await bot.get_chat_member(channel, bot.id, request_timeout=10)
+    except TelegramBadRequest:
+        return f"لم أجد {channel}، أو البوت ليس مشرفاً فيها"
+    except Exception as exc:
+        log.warning("bot %s could not check %s: %s", bot_id, channel, exc)
+        return "تيليجرام لم يرد. جرّب مرة أخرى"
+    return "" if me.status == "administrator" else f"البوت ليس مشرفاً في {channel}"
+
+
+async def missing_channels(bot_id: str, info: dict, user_id: int) -> list[str]:
+    """The channels this person still has to join. When Telegram can't say, nobody is locked out and the owner is told."""
+    wanted, bot = channels(info), _bots.get(bot_id)
+    if not wanted or not bot or _joined.get((bot_id, user_id), 0) > time.time():
+        return []
+    missing, sure = [], True
+    for channel in wanted:
+        try:
+            member = await bot.get_chat_member(channel, user_id, request_timeout=10)
+        except Exception as exc:
+            if isinstance(exc, TelegramBadRequest) and re.search("user not found|participant_id_invalid", str(exc), re.IGNORECASE):
+                missing.append(channel)  # someone Telegram has never seen in this channel
+                continue
+            sure = False
+            log.warning("bot %s could not check a follower of %s: %s", bot_id, channel, exc)
+            if _channel_alert.get(bot_id, 0) < time.time():
+                _channel_alert[bot_id] = time.time() + 86400
+                await notify_owner(bot_id, texts.owner_channel(info, channel))
+            continue
+        if member.status in ("left", "kicked") or member.status == "restricted" and not member.is_member:
+            missing.append(channel)
+    if not missing and sure:
+        _joined[(bot_id, user_id)] = time.time() + JOINED_FOR
+    return missing
+
+
+def join_kb(missing: list[str]) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[
+        *([InlineKeyboardButton(text=f"📢 اشترك في {c}", url=f"https://t.me/{c[1:]}")] for c in missing),
+        [InlineKeyboardButton(text="✅ اشتركت", callback_data="joined")],
+    ])
+
+
+async def handle_joined(bot_id: str, info: dict, query: CallbackQuery) -> None:
+    _joined.pop((bot_id, query.from_user.id), None)
+    if await missing_channels(bot_id, info, query.from_user.id):
+        await query.answer(texts.NOT_JOINED, show_alert=True)
+        return
+    await query.answer()
+    await notify(bot_id, query.from_user.id, texts.welcome(info), menu())
 
 
 async def handle_message(bot_id: str, info: dict, message: Message) -> None:
@@ -1132,7 +1300,15 @@ async def handle_message(bot_id: str, info: dict, message: Message) -> None:
         return
 
     pressed = button(chat.text)
-    if chat.text.split()[0].split("@")[0] == "/start":
+    start = chat.text.split()[0].split("@")[0] == "/start"
+    # Only at the start of something: a player who already paid can still send the transaction number, and support is always open.
+    if start or pressed in MENU and pressed != "الدعم":
+        missing = await missing_channels(bot_id, info, chat.user_id)
+        if missing:
+            chat.end()
+            await message.answer(texts.join_first(info, missing), reply_markup=join_kb(missing))
+            return
+    if start:
         chat.end()
         await show_home(chat)
     elif pressed in ("إلغاء", "cancel"):
@@ -1154,6 +1330,10 @@ def build_dispatcher(bot_id: str, info: dict) -> Dispatcher:
     @dp.message(F.chat.type == "private")  # never in groups: answers contain balances and passwords
     async def on_message(message: Message):
         await handle_message(bot_id, info, message)
+
+    @dp.callback_query(F.data == "joined")
+    async def on_joined(query: CallbackQuery):
+        await handle_joined(bot_id, info, query)
 
     @dp.error()
     async def on_error(event: ErrorEvent):

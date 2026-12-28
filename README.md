@@ -4,15 +4,15 @@ Web panel for the owner and cashiers.
 
 ## Roles
 
-- **Owner** — bots, users, ShamCash secrets, dollar rate side, limits and withdraw fee.
+- **Owner** — bots, users, payment accounts, dollar rate side, limits and withdraw fee.
 - **Sub-owner** — made by the owner on `/team`. Sees the work of every bot, and changes only what the owner ticked:
   requests (deposits, withdrawals, support), coupons, prices and limits, players' balances. No ticks = view only.
-  Never creates, opens or deletes a bot, and never sees tokens, ShamCash secrets, the platform login or `/team`.
+  Never creates, opens or deletes a bot, and never sees tokens, payment accounts, the platform login or `/team`.
   Changes to the ticks apply at once. Only a password hash is stored (`/app/data/sub_owners.json`).
 - **Cashier** — works only on the bot they are the cashier of: approves or rejects its deposits, pays or rejects its
   withdrawals, answers its support messages and looks up its players.
   When the owner ticks "الكاشير يضيف عروضاً وبونص" on the bot page, also adds coupons that work only in their own bots. Also records manual deposits, which the owner approves.
-  Cannot change balances, stop players, settle unclear platform transfers, or see tokens, ShamCash secrets, prices and other bots.
+  Cannot change balances, stop players, settle unclear platform transfers, or see tokens, payment accounts, prices and other bots.
 
 Every decision keeps the name of who made it (`by`). If two people open the same request, the second one is told it was
 already decided. The dashboard shows the owner what each cashier approved and paid today.
@@ -28,7 +28,7 @@ already decided. The dashboard shows the owner what each cashier approved and pa
 - `SECRET_KEY` signs the login cookie. If unset it is generated once into `/app/data/secret_key.txt`.
 - Cookies are HTTPS-only. For local testing over plain http set `COOKIE_SECURE=0`.
 
-Settings (limits, fee, rate, ShamCash secrets) are saved in `/app/data/settings.json` and survive restarts.
+Settings (limits, fee, rate) are saved in `/app/data/settings.json` and survive restarts.
 
 ## Support messages
 
@@ -37,7 +37,7 @@ until they are answered. The owner's reply is sent to the player on Telegram.
 
 ## Telegram alerts for the owner
 
-On the ShamCash page, save your Telegram ID (send any message to @userinfobot to see it). Open your bot and press Start
+On the alerts page (التنبيهات), save your Telegram ID (send any message to @userinfobot to see it). Open your bot and press Start
 first, because a bot can't write to someone who never opened it. Saving sends a test message. After that every new
 deposit, withdrawal and support message is sent to you by the bot it happened in.
 
@@ -56,8 +56,8 @@ Off by default. Needs an agent login used **only** by this bot (a second login s
 permission for `registerPlayer`, `getPlayersForCurrentAgent`, `getPlayerBalanceById`, `depositToPlayer`,
 `withdrawFromPlayer` and `getAgentAllWallets`. "حفظ واختبار الاتصال" saves the form, signs in and reads the agent's wallet without moving money.
 
-The bot counts in dollars. "عملة حساب الوكيل" on the bot page says what the agent's wallet is in: USD, or Syrian pounds
-(`NPS`, 1 = 100 old; a bot saved with old pounds keeps them). Pounds are worked out from the panel's rate when a transfer starts, and saved with it
+Everything is counted in NPS (new Syrian pounds, 1 = 100 old). "عملة حساب الوكيل" on the bot page says what the agent's wallet
+is in: NPS or USD (a bot saved with old pounds keeps them). Dollars are worked out from the panel's rate when a transfer starts, and saved with it
 (`site_amount`). A rate under 1000 old pounds per dollar is refused: it means the rate source changed its unit.
 
 The platform can't tell us whether an earlier transfer went through, so each one is sent once:
@@ -91,8 +91,24 @@ bot in Telegram, the owner confirms there, and the panel reads the new bot's tok
 At the bottom of each bot's page the owner can rename it, replace its token, restart it, give its cashier a new
 password (this signs the cashier out everywhere) and delete it. Deleted bots are kept in `/app/data/deleted_bots.json`.
 
-There is one ShamCash account for every bot and cashier, set on the ShamCash page. Bots that still had their own values from
-an older version move to it at startup; if theirs was a different account, the page lists it until the owner saves.
+## Payment methods
+
+Each bot has its own accounts (bot page, "وسائل الدفع"): ShamCash, Syriatel Cash, Whish Money, USDT (`app/pay.py`). A method with
+an empty account is not offered. Only ShamCash is checked automatically; the others wait for a person. Whish and USDT are paid in
+dollars at the panel's rate. A transaction number is accepted once across all bots, methods and the manual page; a rejected
+request frees its number. "المبالغ في ShamCash تظهر بـ" says whether ShamCash reports NPS or old pounds; until it is set, an amount
+that could be read both ways waits for the owner.
+
+Older versions counted in dollars. The first start converts balances, requests, limits and fixed coupons once at the saved rate
+and keeps the old files in `/app/data/backup-dollars`. Limits still at the first defaults are left as they are.
+
+## Joining the official channel first
+
+"شرط الاشتراك" on the bot page takes one or two public Telegram channels or groups. The bot must be an admin there, or Telegram
+doesn't tell it who joined. Support stays open to everyone, and a player who already paid can still send the transaction number.
+If a check stops working, players are let in and the owner gets one alert a day.
+
+## Cashiers
 
 One cashier can run several bots with one login: pick them when creating a bot, or change a bot's cashier on its page. Only
 the owner creates bots. A cashier left without any bot loses the account.

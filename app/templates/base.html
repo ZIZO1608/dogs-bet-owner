@@ -41,7 +41,7 @@
       <a href="/bots" data-tour="nav-bots" {% if active == 'bots' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-bot"/></svg>البوتات</a>
       {% if is_owner %}
       <a href="/team" data-tour="nav-team" {% if active == 'team' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-shield"/></svg>نواب المالك</a>
-      <a href="/settings" data-tour="nav-settings" {% if active == 'settings' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-key"/></svg>ShamCash والتنبيهات</a>
+      <a href="/settings" data-tour="nav-settings" {% if active == 'settings' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-key"/></svg>التنبيهات</a>
       {% endif %}
       {% endif %}
     </nav>
@@ -63,7 +63,7 @@
         <b>Dogs Bet</b>
       </a>
       <div class="mtop-end">
-        {% if rate %}<span class="rate-chip">$1 = <b>{{ rate|num }}</b> ل.س</span>{% endif %}
+        {% if rate %}<span class="rate-chip">$1 = <b>{{ rate|per_dollar }}</b> NPS</span>{% endif %}
         {% if role %}<button type="button" class="ghost tour-icon" data-tour-start data-tour="tour-button" aria-label="شرح اللوحة"><svg class="icon"><use href="#i-help"/></svg></button>{% endif %}
       </div>
     </header>
@@ -90,7 +90,7 @@
       <a href="/bots" data-tour="nav-bots" {% if active == 'bots' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-bot"/></svg>البوتات</a>
       {% if is_owner %}
       <a href="/team" data-tour="nav-team" {% if active == 'team' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-shield"/></svg>نواب المالك</a>
-      <a href="/settings" data-tour="nav-settings" {% if active == 'settings' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-key"/></svg>ShamCash والتنبيهات</a>
+      <a href="/settings" data-tour="nav-settings" {% if active == 'settings' %}class="active" aria-current="page"{% endif %}><svg class="icon"><use href="#i-key"/></svg>التنبيهات</a>
       {% endif %}
       {% endif %}
       {% if role and not is_owner %}

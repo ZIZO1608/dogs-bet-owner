@@ -23,7 +23,7 @@
   </nav>
 </div>
 <section class="card flush">
-  <div class="card-head" data-tour="dep-bots"><div><h2>من البوتات</h2><p>«متحقق» = ShamCash أكّد العملية والمبلغ. «غير متحقق» = راجعها بنفسك قبل القبول.</p></div></div>
+  <div class="card-head" data-tour="dep-bots"><div><h2>من البوتات</h2><p>«متحقق» = ShamCash أكّد العملية والمبلغ. «غير متحقق» = راجعها بنفسك قبل القبول. باقي الطرق تراجعها دائماً بنفسك.</p></div></div>
   <div class="table-wrap">
     <table class="cards">
       <thead><tr><th>اللاعب</th><th>البوت</th><th class="n">طلب</th><th class="n">سيُضاف</th><th>رقم العملية</th><th>التحقق</th><th></th></tr></thead>
@@ -49,12 +49,12 @@
       <div class="field"><label for="f-amount">المبلغ</label><input id="f-amount" name="amount" type="number" step="0.01" min="0.01" required inputmode="decimal"></div>
       <div class="field" data-tour="man-currency">
         <label for="f-cur">العملة</label>
-        <select id="f-cur" name="currency"><option value="USD">USD</option><option value="SYP">SYP — ليرة سورية</option></select>
+        <select id="f-cur" name="currency">{% for key, name in currencies.items() %}<option value="{{ key }}">{{ name }}</option>{% endfor %}</select>
       </div>
     </div>
     <div class="form-grid">
       <div class="field" data-tour="man-tx"><label for="f-tx">رقم العملية / Transaction ID</label><input id="f-tx" name="tx_id" required class="mono" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></div>
-      <div class="field"><label for="f-method">طريقة الدفع</label><input id="f-method" name="method" value="ShamCash"></div>
+      <div class="field"><label for="f-method">طريقة الدفع</label><select id="f-method" name="method">{% for key in pay.METHODS %}<option value="{{ key }}">{{ pay.label(key) }}</option>{% endfor %}</select></div>
       <div class="field"><label for="f-note">ملاحظة</label><input id="f-note" name="note"></div>
     </div>
     <div class="form-foot row-gap"><button type="submit" data-tour="man-save"><svg class="icon"><use href="#i-plus"/></svg>تسجيل الشحن</button></div>
@@ -72,7 +72,7 @@
       <tr>
         <td class="primary" data-label="اللاعب"><bdi>{{ d.player }}</bdi>{% if d.note %}<span class="meta">{{ d.note }}</span>{% endif %}</td>
         {% if is_manager %}<td data-label="الكاشير">{{ d.cashier }}</td>{% endif %}
-        <td class="n" data-label="المبلغ"><b><bdi dir="ltr">{{ d.amount|num }} {{ d.currency }}</bdi></b></td>
+        <td class="n" data-label="المبلغ"><b><bdi dir="ltr">{{ d.amount|num }} {{ d.currency }}</bdi></b>{% if d.method %}<span class="meta">{{ d.method }}</span>{% endif %}</td>
         <td data-label="رقم العملية"><span class="mono">{{ d.tx_id }}</span></td>
         <td data-label="الوقت">{{ d.time|when }}</td>
         <td data-label="الحالة"><span class="pill {{ 'ok' if d.status == 'approved' else 'bad' if d.status == 'rejected' else 'warn' }}">{{ {'approved': 'مقبول', 'rejected': 'مرفوض'}.get(d.status, 'معلّق') }}</span>{% if is_manager and d.by %}<span class="meta">بواسطة <bdi>{{ d.by }}</bdi></span>{% endif %}</td>

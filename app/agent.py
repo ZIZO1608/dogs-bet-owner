@@ -13,12 +13,13 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from app import pay
+
 log = logging.getLogger("dogs.agent")
-# The bot counts in dollars. The owner says what the agent's wallet is in: choice -> (platform code, old pounds in one unit).
-# Platforms write the Syrian pound as NPS both before and after two zeros were removed, so the owner must choose which;
-# a wrong guess would make every transfer 100 times too big or too small. syp_rate is always in old pounds.
-CURRENCIES = {"USD": ("USD", None), "NPS100": ("NPS", 100), "NPS1": ("NPS", 1)}
-OLD_RATE_MIN = 1000  # a dollar costs thousands of old pounds; a smaller number means the rate source changed its unit
+# The bot counts in NPS. The owner says what the agent's wallet is in: choice -> (platform code, how much of it is one NPS).
+# None = dollars, from the market rate. NPS1 is a platform that still counts in old pounds.
+CURRENCIES = {"NPS100": ("NPS", 1), "USD": ("USD", None), "NPS1": ("NPS", pay.OLD_PER_NPS)}
+DEFAULT_CURRENCY = "NPS100"
 PATH = "/global/api/UserApi/"
 
 # Only one login per agent is valid at a time: a second signIn kills the first one's token. One caller at a time.
@@ -57,23 +58,23 @@ def configured(info: dict) -> bool:
 
 def currency(info: dict) -> str:
     """The platform's code for the agent's wallet."""
-    return CURRENCIES.get(info.get("agent_currency"), CURRENCIES["USD"])[0]
+    return CURRENCIES.get(info.get("agent_currency"), CURRENCIES[DEFAULT_CURRENCY])[0]
 
 
-def per_dollar(info: dict) -> float:
-    """How much of the platform's currency one dollar is now."""
-    old_pounds = CURRENCIES.get(info.get("agent_currency"), CURRENCIES["USD"])[1]
-    if old_pounds is None:
-        return 1.0
-    rate = float(info.get("syp_rate") or 0)
-    if not math.isfinite(rate) or rate < OLD_RATE_MIN:
+def per_nps(info: dict) -> float:
+    """How much of the platform's currency one NPS is now."""
+    fixed = CURRENCIES.get(info.get("agent_currency"), CURRENCIES[DEFAULT_CURRENCY])[1]
+    if fixed is not None:
+        return float(fixed)
+    rate = pay.nps_per_dollar(info)
+    if not rate:
         raise Refused("سعر الدولار غير جاهز أو غير منطقي")
-    return rate / old_pounds
+    return 1 / rate
 
 
-def to_site(info: dict, dollars: float) -> dict:
-    """What to move on the platform for this many dollars. Fixed once per transfer: the rate may change later."""
-    return {"site_amount": round(dollars * per_dollar(info), 2), "site_currency": currency(info)}
+def to_site(info: dict, amount: float) -> dict:
+    """What to move on the platform for this many NPS. Fixed once per transfer: the rate may change later."""
+    return {"site_amount": round(amount * per_nps(info), 2), "site_currency": currency(info)}
 
 
 def money(amount: float, code: str) -> str:
@@ -172,19 +173,19 @@ def _move(info: dict, name: str, username: str, amount: float, note: str, code: 
         return {"player_id": player_id, "before": before}
 
 
-def send_to_player(info: dict, username: str, amount: float, note: str, code: str = "USD") -> dict:
+def send_to_player(info: dict, username: str, amount: float, note: str, code: str = "NPS") -> dict:
     """Returns {"player_id", "before"} once the platform confirms. Raises Refused or Unclear."""
     return _move(info, "depositToPlayer", username, abs(amount), note, code)
 
 
-def take_from_player(info: dict, username: str, amount: float, note: str, code: str = "USD") -> dict:
+def take_from_player(info: dict, username: str, amount: float, note: str, code: str = "NPS") -> dict:
     """Same answers as send_to_player. The document wants a negative amount here."""
     return _move(info, "withdrawFromPlayer", username, -abs(amount), note, code)
 
 
 def player_balance(info: dict, username: str) -> float:
-    """In dollars, rounded down so that asking for all of it never asks for more than there is."""
-    rate = per_dollar(info)
+    """In NPS, rounded down so that asking for all of it never asks for more than there is."""
+    rate = per_nps(info)
     with LOCK:
         token = _sign_in(info)
         amount = _balance(info, token, _find_player(info, token, username), currency(info))
@@ -200,7 +201,6 @@ def test_connection(info: dict) -> str:
     wallets = wallets if isinstance(wallets, list) else []
     for row in wallets:
         if row.get("currencyCode") == code:
-            example = "" if code == "USD" else f". الآن 10$ = {money(to_site(info, 10)['site_amount'], code)}"
-            return f"{row.get('availability') or row.get('availableWallet') or '0'} {code}{example}"
+            return f"{row.get('availability') or row.get('availableWallet') or '0'} {code}"
     found = "، ".join(str(row.get("currencyCode")) for row in wallets) or "لا شيء"
     raise Refused(f"بيانات الدخول صحيحة، لكن محفظة الوكيل ليست {code}. الموجود: {found}. غيّر «عملة حساب الوكيل» ثم اختبر مرة أخرى")

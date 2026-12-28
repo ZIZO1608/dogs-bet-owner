@@ -61,17 +61,28 @@ def _client(login=True):
 
 
 def test_transfer_in_syp_that_covers_amount_is_verified():
-    status, credit, _ = runner.judge_transfer({"syp_rate": RATE}, 10, {"ok": True, "amount": 130000, "currency": "SYP"})
-    assert (status, credit) == ("verified", 10)
+    status, credit, _ = runner.judge_transfer({"syp_rate": RATE}, 1000, {"ok": True, "amount": 100000, "currency": "SYP"})
+    assert (status, credit) == ("verified", 1000)
 
 
 def test_smaller_transfer_credits_only_what_was_sent():
-    status, credit, _ = runner.judge_transfer({"syp_rate": RATE}, 100, {"ok": True, "amount": 13000, "currency": "SYP"})
-    assert status == "mismatch" and credit == 1.0
+    status, credit, _ = runner.judge_transfer({"shamcash_unit": "OLD"}, 1000, {"ok": True, "amount": 1000, "currency": "SYP"})
+    assert status == "mismatch" and credit == 10.0
+
+
+def test_shamcash_unit():
+    """1,000 for a typed 1,000: all of it in NPS, 1% of it in old pounds. Only the owner's choice settles that."""
+    check = {"ok": True, "amount": 1000, "currency": "SYP"}
+    status, credit, reason = runner.judge_transfer({}, 1000, check)
+    assert status == "pending" and credit == 1000 and "صفحة البوت" in reason
+    assert runner.judge_transfer({"shamcash_unit": "NPS"}, 1000, check)[0] == "verified"
+    assert runner.judge_transfer({"shamcash_unit": "NPS"}, 2000, check)[:2] == ("mismatch", 1000)
+    assert runner.judge_transfer({}, 1000, {**check, "amount": 5})[:2] == ("mismatch", 0.05)
 
 
 def test_usd_transfer():
-    assert runner.judge_transfer({}, 20, {"ok": True, "amount": 20, "currency": "USD"})[0] == "verified"
+    assert runner.judge_transfer({"syp_rate": RATE}, 2600, {"ok": True, "amount": 20, "currency": "USD"})[0] == "verified"
+    assert runner.judge_transfer({}, 2600, {"ok": True, "amount": 20, "currency": "USD"})[0] == "pending"  # no rate
 
 
 def test_unverified_transfer_stays_pending():
@@ -92,7 +103,7 @@ def test_rejected_transaction_id_can_be_used_again():
 
 
 def test_approve_credits_verified_amount_once():
-    info = _bot(bot_deposits=[{"id": "d1", "telegram_id": 7, "amount": 100, "credit_usd": 1.0,
+    info = _bot(bot_deposits=[{"id": "d1", "telegram_id": 7, "amount": 100, "credit": 1.0,
                                "tx_id": "T1", "status": "mismatch"}])
     c = _client()
     c.post("/bots/b1/deposits/d1/approve")
@@ -152,7 +163,7 @@ def test_login_locks_after_5_failures():
 
 def test_post_from_another_website_is_blocked():
     c = _client()
-    r = c.post("/settings", data={"shamcash_secret1": "evil"}, headers={"origin": "https://evil.example"})
+    r = c.post("/settings/owner", data={"owner_telegram_id": "123456"}, headers={"origin": "https://evil.example"})
     assert r.status_code == 403
 
 
@@ -186,7 +197,7 @@ def test_secret_fields_not_sent_back_to_browser():
 
 
 def test_every_owner_page_renders():
-    _bot(bot_deposits=[{"id": "d1", "telegram_id": 7, "player": "p7", "amount": 10, "credit_usd": 10,
+    _bot(bot_deposits=[{"id": "d1", "telegram_id": 7, "player": "p7", "amount": 10, "credit": 10,
                         "tx_id": "T9", "status": "verified", "time": "2026-01-01 10:00"}])
     runner.hold_withdraw(main.BOTS["b1"], main.BOTS["b1"]["players"]["7"], 20, "0999")
     c = _client()

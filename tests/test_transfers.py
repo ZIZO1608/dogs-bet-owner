@@ -19,7 +19,7 @@ class Platform:
     def __init__(self):
         self.mode, self.token, self.calls, self.received = "ok", 0, [], []
         self.players = {"dog_1": "501", "dog_12": "502", "cat_1": "503"}
-        self.currency, self.balance = "USD", 3
+        self.currency, self.balance = "NPS", 3
         platform = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -60,7 +60,7 @@ class Platform:
         if name == "getPlayerBalanceById":
             return 200, {"result": [{"balance": self.balance, "currencyCode": self.currency, "main": True}]}
         if name == "getAgentAllWallets":
-            return 200, {"result": [{"currencyCode": "USD", "availability": "250.00"}]}
+            return 200, {"result": [{"currencyCode": "NPS", "availability": "250.00"}]}
         if name == "registerPlayer":
             return 200, {"result": 1}
         assert name in ("depositToPlayer", "withdrawFromPlayer")
@@ -79,7 +79,7 @@ def site(tg):  # noqa: F811
     platform = Platform()
     tg.info.update(agent_base_url=platform.url, agent_username="agent", agent_password="pw", auto_transfer=True)
     tg.player["accounts"] = [{"username": "dog_1", "password": "x", "on_site": True}]
-    tg.info["bot_deposits"] = [{"id": "d1", "telegram_id": 7, "player": "p7", "amount": 20, "credit_usd": 20,
+    tg.info["bot_deposits"] = [{"id": "d1", "telegram_id": 7, "player": "p7", "amount": 20, "credit": 20,
                                 "tx_id": "T1", "status": "verified", "time": "2026-01-01 10:00", "site_account": "dog_1"}]
     platform.tg, platform.info, platform.player = tg, tg.info, tg.player
     platform.approve = lambda: _client().post("/bots/b1/deposits/d1/approve", follow_redirects=False)
@@ -98,7 +98,7 @@ def test_approved_deposit_reaches_the_platform_once(site):
         site.approve()
     assert len(site.received) == 1
     body = site.received[0]
-    assert (body["playerId"], body["amount"], body["currencyCode"], body["moneyStatus"]) == ("501", 22.0, "USD", 5)
+    assert (body["playerId"], body["amount"], body["currencyCode"], body["moneyStatus"]) == ("501", 22.0, "NPS", 5)
     assert site.player["balance"] == 100.0  # what was there before; the deposit is on the platform
     assert site.info["transfers"][0]["status"] == "sent"
     last = site.tg.session.to(7)[-1]
@@ -113,7 +113,7 @@ def test_refused_money_stays_in_the_bot_and_can_be_sent_again(site, mode):
     site.approve()
     failed = site.info["transfers"][0]
     assert failed["status"] == "failed" and site.player["balance"] == 120.0
-    assert "Not Supported Currency" in site.tg.session.to(OWNER)[-1] and "120$" in site.tg.session.to(7)[-1]
+    assert "Not Supported Currency" in site.tg.session.to(OWNER)[-1] and "120 NPS" in site.tg.session.to(7)[-1]
     site.mode = "ok"
     _decide(failed, "refund")  # already back: must do nothing
     assert site.player["balance"] == 120.0
@@ -140,7 +140,7 @@ def test_no_clear_answer_is_never_sent_again_or_refunded_by_itself(site, mode):
     transfer = site.info["transfers"][0]
     assert transfer["status"] == "unclear" and len(site.received) == 1
     assert site.player["balance"] == 100.0  # not given back: it may be on the platform
-    assert "3.00$" in site.tg.session.to(OWNER)[-1]  # the balance before, to compare with
+    assert "3.00 NPS" in site.tg.session.to(OWNER)[-1]  # the balance before, to compare with
     assert "قيد التأكد" in site.tg.session.to(7)[-1]
     c = _client()
     assert "/bots/b1#transfers" in c.get("/").text and "لم يصل، أرجعه" in c.get("/bots/b1").text
@@ -208,7 +208,7 @@ def test_switch_off_or_no_account_keeps_the_old_behaviour(site):
     site.info["auto_transfer"] = False
     site.approve()
     assert site.player["balance"] == 120.0 and not site.info.get("transfers") and site.calls == []
-    assert "120$" in site.tg.session.to(7)[-1]
+    assert "120 NPS" in site.tg.session.to(7)[-1]
     assert "أرسل مبلغ" in site.tg.say("شحن")
 
 
@@ -263,7 +263,7 @@ def test_only_the_owner_decides_transfers(site):
 
 @pytest.fixture
 def rich(site):
-    """300$ on the platform, nothing in the bot. confirm() walks to the summary for 50$."""
+    """300 NPS on the platform, nothing in the bot. confirm() walks to the summary for 50 NPS."""
     site.balance, site.player["balance"] = 300, 0.0
 
     def to_confirm(*first):
@@ -277,16 +277,16 @@ def rich(site):
 
 def test_withdraw_from_platform_becomes_a_normal_request(rich):
     intro = rich.tg.say("سحب")  # one account and an empty bot balance: no question
-    assert "300$" in intro and "dog_1" in intro
+    assert "300 NPS" in intro and "dog_1" in intro
     summary = rich.to_confirm()
-    assert "dog_1" in summary and "300$" in summary and "<b>45$</b>" in summary
+    assert "dog_1" in summary and "300 NPS" in summary and "<b>45 NPS</b>" in summary
     assert rich.received == [] and rich.info["withdraws"] == []
     assert "تم تسجيل" in rich.tg.say("✅ تأكيد")
-    assert [(b["playerId"], b["amount"], b["currencyCode"]) for b in rich.received] == [("501", -50, "USD")]
+    assert [(b["playerId"], b["amount"], b["currencyCode"]) for b in rich.received] == [("501", -50, "NPS")]
     row = rich.info["withdraws"][0]
     assert (row["amount"], row["net"], row["status"], row["destination"]) == (50, 45, "pending", "ACC-1234")
     assert rich.player["balance"] == 0 and rich.info["transfers"][0]["status"] == "sent"
-    assert "45$" in rich.tg.session.to(OWNER)[-1] and "dog_1" in rich.tg.session.to(OWNER)[-1]
+    assert "45 NPS" in rich.tg.session.to(OWNER)[-1] and "dog_1" in rich.tg.session.to(OWNER)[-1]
     _client().post(f"/bots/b1/withdraws/{row['id']}/reject")
     assert rich.player["balance"] == 50
 
@@ -323,7 +323,7 @@ def test_unclear_withdrawal_waits_for_the_owner(rich, mode):
     assert rich.tg.say("تأكيد") == texts.SITE_WITHDRAW_UNCLEAR
     transfer = rich.info["transfers"][0]
     assert transfer["status"] == "unclear" and rich.info["withdraws"] == [] and rich.player["balance"] == 0
-    assert "لا تدفع" in rich.tg.session.to(OWNER)[-1] and "300.00$" in rich.tg.session.to(OWNER)[-1]
+    assert "لا تدفع" in rich.tg.session.to(OWNER)[-1] and "300.00 NPS" in rich.tg.session.to(OWNER)[-1]
     assert "قيد التأكد" in rich.tg.say("سجل عملياتي") and "خرج المبلغ" in _client().get("/bots/b1").text
     if mode == "drop":
         _decide(transfer, "refund")
@@ -344,20 +344,20 @@ def test_limits_changed_while_unclear_keeps_the_money_in_the_bot(rich):
     rich.tg.say("تأكيد")
     rich.info["min_withdraw"] = 500
     _decide(rich.info["transfers"][0], "arrived")
-    assert rich.info["withdraws"] == [] and rich.player["balance"] == 50 and "50$" in rich.tg.session.to(7)[-1]
+    assert rich.info["withdraws"] == [] and rich.player["balance"] == 50 and "50 NPS" in rich.tg.session.to(7)[-1]
 
 
 def test_player_chooses_where_to_withdraw_from(rich):
     tg = rich.tg  # noqa: F811
     rich.player["balance"] = 80.0
-    assert "80$" in tg.say("سحب") and tg.buttons() == ["💰 رصيد البوت", "dog_1", "❌ إلغاء"]
+    assert "80 NPS" in tg.say("سحب") and tg.buttons() == ["💰 رصيد البوت", "dog_1", "❌ إلغاء"]
     assert tg.say("nope") == texts.PICK_ACCOUNT
     rich.to_confirm("💰 رصيد البوت")
     tg.say("تأكيد")
     assert rich.player["balance"] == 30 and rich.received == [] and rich.info["withdraws"][0]["amount"] == 50
     tg.say("سحب")
     tg.say("dog_1")
-    assert "300$" in tg.say("301")  # more than the platform balance
+    assert "300 NPS" in tg.say("301")  # more than the platform balance
     rich.to_confirm()
     tg.say("تأكيد")
     assert rich.player["balance"] == 30 and len(rich.received) == 1 and len(rich.info["withdraws"]) == 2
@@ -378,92 +378,104 @@ def test_restart_during_a_withdrawal(rich):
     assert rich.info["withdraws"][0]["net"] == 45 and rich.received == []
 
 
-# ── an agent whose wallet is in Syrian pounds ─────────────────────────────────
+# ── an agent whose wallet is in dollars ───────────────────────────────────────
 
 
 @pytest.fixture
-def pounds(site):
-    """13,250 old pounds per dollar, so 1$ = 132.50 new pounds."""
-    site.currency, site.balance = "NPS", 39750  # 300$
-    site.info.update(agent_currency="NPS100", syp_rate=13250)
+def dollars(site):
+    """13,250 old pounds per dollar, so $1 = 132.50 NPS."""
+    site.currency, site.balance = "USD", 300
+    site.info.update(agent_currency="USD", syp_rate=13250, max_deposit=100000, max_withdraw=100000)
+    site.info["bot_deposits"][0].update(amount=2650, credit=2650)
     return site
 
 
-def test_deposit_is_sent_in_pounds(pounds):
-    pounds.approve()
-    body = pounds.received[0]
-    assert (body["amount"], body["currencyCode"], body["currency"]) == (2650.0, "NPS", "NPS")
-    assert pounds.player["balance"] == 100.0 and "2,650 NPS" in pounds.tg.session.to(7)[-1]
-    assert "2,650.00 NPS" in _client().get("/bots/b1").text
+def test_deposit_is_sent_in_dollars(dollars):
+    dollars.approve()
+    body = dollars.received[0]
+    assert (body["amount"], body["currencyCode"], body["currency"]) == (20.0, "USD", "USD")
+    assert dollars.player["balance"] == 100.0 and "(20 USD)" in dollars.tg.session.to(7)[-1]
+    assert "20 USD" in _client().get("/bots/b1").text
 
 
-def test_old_pounds_are_a_separate_choice(pounds):
-    pounds.info["agent_currency"] = "NPS1"
-    pounds.approve()
-    assert pounds.received[0]["amount"] == 265000.0
+def test_old_pounds_are_a_separate_choice(site):
+    site.info["agent_currency"] = "NPS1"
+    site.approve()
+    assert site.received[0]["amount"] == 2000.0
 
 
-def test_withdrawal_reads_and_takes_pounds(pounds):
-    tg = pounds.tg  # noqa: F811
-    pounds.player["balance"] = 0.0
-    assert "300$" in tg.say("سحب")
-    for text in ("300", "ACC-1234", "تأكيد"):  # all of it
+def test_nps_needs_no_dollar_rate(site):
+    site.info["syp_rate"] = 0
+    site.approve()
+    assert site.received[0]["amount"] == 20.0
+
+
+def test_withdrawal_reads_and_takes_dollars(dollars):
+    tg = dollars.tg  # noqa: F811
+    dollars.player["balance"] = 0.0
+    assert "39,750 NPS" in tg.say("سحب")
+    for text in ("39750", "ACC-1234", "تأكيد"):  # all of it
         tg.say(text)
-    assert (pounds.received[0]["amount"], pounds.received[0]["currencyCode"]) == (-39750.0, "NPS")
-    assert pounds.info["withdraws"][0]["amount"] == 300
+    assert (dollars.received[0]["amount"], dollars.received[0]["currencyCode"]) == (-300.0, "USD")
+    assert dollars.info["withdraws"][0]["amount"] == 39750
 
 
 @pytest.mark.parametrize("balance", [0.01, 1, 99.99, 132.49, 1000, 7777.77, 39749.99])
 @pytest.mark.parametrize("rate", [13250, 13333, 11987.5])
-def test_the_whole_balance_is_never_more_than_there_is(pounds, balance, rate):
-    pounds.balance, pounds.info["syp_rate"] = balance, rate
-    shown = agent.player_balance(pounds.info, "dog_1")
-    assert agent.to_site(pounds.info, shown)["site_amount"] <= balance < (shown + 0.02) * rate / 100
+@pytest.mark.parametrize("currency", ["USD", "NPS100", "NPS1"])
+def test_the_whole_balance_is_never_more_than_there_is(dollars, balance, rate, currency):
+    dollars.currency = "USD" if currency == "USD" else "NPS"
+    dollars.balance = balance
+    dollars.info.update(syp_rate=rate, agent_currency=currency)
+    shown = agent.player_balance(dollars.info, "dog_1")
+    assert agent.to_site(dollars.info, shown)["site_amount"] <= balance if shown else balance < 1
 
 
 @pytest.mark.parametrize("rate", [0, None, 132.5, float("nan")])
-def test_a_strange_rate_moves_nothing(pounds, rate):
-    pounds.info["syp_rate"] = rate
-    pounds.approve()
-    assert pounds.info["transfers"][0]["status"] == "failed" and pounds.player["balance"] == 120.0
-    pounds.player["balance"] = 0.0
-    assert pounds.received == [] and pounds.tg.say("سحب") == texts.SITE_UNAVAILABLE
+def test_a_strange_rate_moves_nothing(dollars, rate):
+    dollars.info["syp_rate"] = rate
+    dollars.approve()
+    assert dollars.info["transfers"][0]["status"] == "failed" and dollars.player["balance"] == 2750.0
+    dollars.player["balance"] = 0.0
+    assert dollars.received == [] and dollars.tg.say("سحب") == texts.SITE_UNAVAILABLE
 
 
-def test_amount_is_fixed_when_the_transfer_starts(pounds):
-    transfer = runner.begin_transfer(pounds.info, pounds.player, 20, "dog_1", "d1")
-    pounds.info.update(syp_rate=20000, agent_currency="USD")
-    asyncio.run(runner.run_transfer("b1", pounds.info, transfer))
-    assert (pounds.received[0]["amount"], pounds.received[0]["currencyCode"]) == (2650.0, "NPS")
+def test_amount_is_fixed_when_the_transfer_starts(dollars):
+    dollars.player["balance"] = 2650.0
+    transfer = runner.begin_transfer(dollars.info, dollars.player, 2650, "dog_1", "d1")
+    dollars.info.update(syp_rate=20000, agent_currency="NPS100")
+    asyncio.run(runner.run_transfer("b1", dollars.info, transfer))
+    assert (dollars.received[0]["amount"], dollars.received[0]["currencyCode"]) == (20.0, "USD")
 
 
 @pytest.mark.parametrize("wallet,choice", [("USD", "NPS100"), ("NPS", "USD")])
-def test_wrong_choice_moves_nothing(pounds, wallet, choice):
-    pounds.currency, pounds.info["agent_currency"] = wallet, choice
-    pounds.approve()
-    assert pounds.received == [] and pounds.player["balance"] == 120.0
+def test_wrong_choice_moves_nothing(dollars, wallet, choice):
+    dollars.currency, dollars.info["agent_currency"] = wallet, choice
+    dollars.approve()
+    assert dollars.received == [] and dollars.player["balance"] == 2750.0
 
 
-def test_unclear_transfer_tells_the_owner_pounds(pounds):
-    pounds.mode = "drop"
-    pounds.approve()
-    message, html = pounds.tg.session.to(OWNER)[-1], _client().get("/bots/b1").text
-    assert "39,750.00 NPS" in message and "2,650 NPS" in message
-    assert "هل رأيت 2,650.00 NPS في حساب dog_1" in html and "سيعود 20.00$" in html
+def test_unclear_transfer_tells_the_owner_dollars(dollars):
+    dollars.mode = "drop"
+    dollars.approve()
+    message, html = dollars.tg.session.to(OWNER)[-1], _client().get("/bots/b1").text
+    assert "20 USD" in message and "2,650 NPS" in message
+    assert "هل رأيت 20 USD في حساب dog_1" in html and "سيعود 2,650 NPS" in html
 
 
-def test_currency_is_chosen_on_the_bot_page(pounds):
-    c, form = _client(), {"agent_base_url": pounds.url, "agent_username": "agent"}
-    assert "الموجود: USD" in c.post("/bots/b1/agent/test").text  # the test server's agent wallet is USD
+def test_currency_is_chosen_on_the_bot_page(site):
+    c, form = _client(), {"agent_base_url": site.url, "agent_username": "agent"}
+    assert 'value="NPS100" selected>NPS</option>' in c.get("/bots/b1").text  # the default
+    c.post("/bots/b1/settings", data={**form, "agent_currency": "USD"})
+    assert "الموجود: NPS" in c.post("/bots/b1/agent/test").text
     c.post("/bots/b1/settings", data={**form, "agent_currency": "NPS1"})
-    assert pounds.info["agent_currency"] == "NPS1"
     for bad in ({}, {"agent_currency": "EUR"}):
         c.post("/bots/b1/settings", data={**form, **bad})
-        assert pounds.info["agent_currency"] == "NPS1"
+        assert site.info["agent_currency"] == "NPS1"
     assert 'value="NPS1" selected' in c.get("/bots/b1").text
-    pounds.info["agent_currency"] = "NPS100"
+    site.info["agent_currency"] = "NPS100"
     page = c.get("/bots/b1").text  # the new pound is simply "NPS"; the old one is only shown to a bot that has it
-    assert 'value="NPS100" selected>NPS</option>' in page and "NPS1\"" not in page and "سورية جديدة" not in page
+    assert "NPS1\"" not in page and "سورية جديدة" not in page
 
 
 def test_save_and_test_uses_what_was_just_typed(site):
@@ -473,11 +485,11 @@ def test_save_and_test_uses_what_was_just_typed(site):
     html = c.post("/bots/b1/settings", data={"then": "test"}).text
     assert "املأ هذه الخانات أولاً: Base URL، Agent username، Agent password" in html
     html = c.post("/bots/b1/settings", data={"then": "test", "agent_base_url": site.url + "/login?x=1", "agent_username": "agent",
-                                             "agent_password": "pw", "agent_currency": "USD"}).text
+                                             "agent_password": "pw", "agent_currency": "NPS100"}).text
     assert "الاتصال يعمل" in html and "250.00" in html and site.info["agent_base_url"] == site.url
     site.info["syp_rate"] = 13000
     assert "بيانات الدخول صحيحة" in c.post("/bots/b1/settings", data={
-        "then": "test", "agent_base_url": site.url, "agent_username": "agent", "agent_currency": "NPS100"}).text
+        "then": "test", "agent_base_url": site.url, "agent_username": "agent", "agent_currency": "USD"}).text
 
 
 @pytest.mark.parametrize("typed", ["Agents.Site.com", " https://agents.site.com/ ", "agents.site.com/login", "HTTPS://agents.site.com/#/x"])

@@ -11,7 +11,7 @@ import secrets
 import time
 import urllib.error
 import urllib.request
-from urllib.parse import urlencode, urlparse
+from urllib.parse import quote, urlencode, urlparse
 
 from pathlib import Path
 
@@ -24,18 +24,25 @@ from markupsafe import Markup, escape
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.sessions import SessionMiddleware
 
-from app import agent, maker, texts
+from app import agent, maker, pay, texts
 from app.runner import (
     DATA,
     LOCAL_TZ,
     LOGOS,
+    OFFERS,
+    STATES,
+    STORE,
     _money,
+    _states as runner_states,
     apply_deposit_bonus,
     archive_bot,
     announce_site_withdraw,
     begin_transfer,
     bind,
     bot_by_number,
+    channel_name,
+    channel_problem,
+    forget_joined,
     close_interrupted_transfers,
     finish,
     load_bots,
@@ -156,13 +163,19 @@ def bot_status(status: str | None) -> tuple[str, str]:
 
 templates.env.globals["bot_status"] = bot_status
 templates.env.globals["maker"] = maker.state
+templates.env.globals["pay"] = pay
 
 
 # Numbers and dates are left-to-right even inside Arabic text. Without <bdi dir="ltr"> the browser
 # shows "2026-12-22 05:03" as "05:03 2026-12-22" and moves the $ sign around.
 
-def usd_filter(value) -> Markup:
-    return Markup('<bdi dir="ltr">{}$</bdi>').format(f"{float(value or 0):,.2f}")
+def nps_filter(value) -> Markup:
+    return Markup('<bdi dir="ltr">{} NPS</bdi>').format(texts.num(value))
+
+
+def per_dollar_filter(old_pounds) -> str:
+    """The market rate in NPS: 13250 → 132.50"""
+    return f"{float(old_pounds or 0) / pay.OLD_PER_NPS:,.2f}"
 
 
 def num_filter(value) -> str:
@@ -186,7 +199,7 @@ def when_filter(value) -> Markup:
     return Markup('<bdi dir="ltr" class="when">{}</bdi>').format(escape(text))
 
 
-templates.env.filters.update(usd=usd_filter, num=num_filter, when=when_filter)
+templates.env.filters.update(nps=nps_filter, per_dollar=per_dollar_filter, num=num_filter, when=when_filter)
 
 RATE_API_URL = os.getenv(
     "SYRIAN_RATE_API_URL",
@@ -195,16 +208,12 @@ RATE_API_URL = os.getenv(
 RATE_API_KEY = os.getenv("SYRIAN_RATE_API_KEY", "")
 
 DEFAULT_SETTINGS = {
-    "syp_rate": 13000,
+    "syp_rate": 13000,  # old pounds per dollar, as the market writes it; all other money is NPS
     "min_deposit": 50,
     "max_deposit": 133000,
     "min_withdraw": 700,
     "max_withdraw": 133000,
     "withdraw_fee": 15,
-    "shamcash_secret1": "",
-    "shamcash_secret2": "",
-    "shamcash_secret3": "",
-    "shamcash_api_key": "",
     "owner_telegram_id": "",
     "main_bot_token": "",
     "main_bot_username": "",
@@ -255,36 +264,110 @@ def _migrate_cashiers() -> None:
 
 _migrate_cashiers()
 
-SHAMCASH = ("shamcash_secret1", "shamcash_secret2", "shamcash_secret3", "shamcash_api_key")
+MONEY_SETTINGS = ("min_deposit", "max_deposit", "min_withdraw", "max_withdraw")
 
 
-def _one_shamcash() -> None:
-    """Bots used to have their own ShamCash values. Now the ShamCash page serves them all: if it is still empty it takes
-    the first bot's values, and a bot that paid into another account is listed there until the owner saves the page."""
-    old = {}
-    for bot_id, info in BOTS.items():
-        values = {key: str(info.pop(key) or "").strip() for key in SHAMCASH if key in info}
-        if any(values.values()):
-            old[bot_id] = values
-    if not old:
+def _backup_dollar_files() -> None:
+    folder = DATA / "backup-dollars"
+    folder.mkdir(exist_ok=True)
+    for path in (STORE, SETTINGS_FILE, OFFERS, STATES):
+        if path.exists() and not (folder / path.name).exists():  # never replace the first copy
+            (folder / path.name).write_bytes(path.read_bytes())
+
+
+def _limits_to_nps(target: dict, rate: float) -> None:
+    """The first defaults (50, 133,000, 700) were pound numbers from the start; only limits somebody chose are dollars."""
+    if all(float(target.get(key, DEFAULT_SETTINGS[key])) == DEFAULT_SETTINGS[key] for key in MONEY_SETTINGS):
         return
-    secret_keys = SHAMCASH[:3]
-    if not any(SETTINGS.get(key) for key in secret_keys):
-        source = next((v for v in old.values() if any(v.get(key) for key in secret_keys)), {})
-        SETTINGS.update({key: source.get(key, "") for key in secret_keys})
-        if source.get("shamcash_api_key"):
-            SETTINGS["shamcash_api_key"] = source["shamcash_api_key"]
-    if not SETTINGS.get("shamcash_api_key"):
-        SETTINGS["shamcash_api_key"] = next((v["shamcash_api_key"] for v in old.values() if v.get("shamcash_api_key")), "")
-    for bot_id, values in old.items():
-        own = [values.get(key, "") for key in secret_keys]
-        if any(own) and own != [SETTINGS.get(key, "") for key in secret_keys]:
-            BOTS[bot_id]["old_shamcash"] = [value for value in own if value]
-    save_settings_file()  # first: a crash here must not lose the only copy
-    save_bots(BOTS)
+    for key in MONEY_SETTINGS:
+        if key in target:
+            target[key] = round(float(target[key]) * rate, 2)
 
 
-_one_shamcash()
+def _bot_to_nps(info: dict, rate: float) -> None:
+    def convert(row: dict, *keys: str) -> None:
+        for key in keys:
+            if row.get(key) is not None:
+                row[key] = round(float(row[key]) * rate, 2)
+
+    for player in (info.get("players") or {}).values():
+        convert(player, "balance")
+    for row in info.get("bot_deposits") or []:
+        convert(row, "amount", "credit_usd", "credited", "bonus")
+        if "credit_usd" in row:
+            row["credit"] = row.pop("credit_usd")
+        row.setdefault("method", "shamcash")
+    for row in info.get("withdraws") or []:
+        convert(row, "amount", "fee", "net")
+        if row.get("fee") is not None and row.get("net") is not None:
+            row["net"] = round(row["amount"] - row["fee"], 2)
+        row.setdefault("method", "shamcash")
+    for row in info.get("transfers") or []:
+        convert(row, "amount", "fee")
+        if row.get("site_currency") == "NPS" and row.get("site_amount") and info.get("agent_currency") == "NPS100":
+            row["amount"] = row["site_amount"]  # what really moved, at the rate of that day
+    for row in info.get("adjustments") or []:
+        convert(row, "amount")
+    _limits_to_nps(info, rate)
+    for key, state in list(runner_states.items()):
+        if key.startswith(f"{info.get('id')}:") and state.get("unit") != "NPS":
+            state["unit"] = "NPS"
+            if str(state.get("step")).startswith("withdraw"):
+                runner_states.pop(key)  # shown in dollars: the player starts it again
+            else:
+                convert(state, "amount")
+                state["paying"] = {"method": "shamcash"}
+    info["unit"] = "NPS"
+
+
+def _move_to_nps() -> None:
+    """Once per file: everything was counted in dollars before. Each part is marked, so a crash in between is safe."""
+    old_bots = [info for info in BOTS.values() if info.get("unit") != "NPS"]
+    offers = load_offers()
+    old_offers = [o for o in offers if o.get("kind") == "fixed" and o.get("unit") != "NPS"]
+    old_settings = SETTINGS.get("unit") != "NPS"
+    if not (old_bots or old_offers or old_settings):
+        return
+    rate = pay.nps_per_dollar(SETTINGS) or DEFAULT_SETTINGS["syp_rate"] / pay.OLD_PER_NPS
+    if old_bots or old_offers or SETTINGS_FILE.exists():
+        _backup_dollar_files()
+    if old_offers:
+        for offer in old_offers:
+            offer.update(value=round(float(offer.get("value") or 0) * rate, 2), unit="NPS")
+        save_offers(offers)
+    if old_bots:
+        for info in old_bots:
+            _bot_to_nps(info, rate)
+        _write_json(STATES, runner_states)
+        save_bots(BOTS)
+        log.warning("Counted in dollars before, now in NPS at %s per dollar: %s bots", rate, len(old_bots))
+    if old_settings:
+        if SETTINGS_FILE.exists():
+            _limits_to_nps(SETTINGS, rate)
+        SETTINGS["unit"] = "NPS"
+        save_settings_file()
+
+
+def _shamcash_per_bot() -> None:
+    """For a while one ShamCash account served every bot. Give each bot its own copy, or the account it had before that."""
+    shared = {key: SETTINGS.get(key) or "" for key in (*pay.SHAMCASH, "shamcash_api_key")}
+    before = [info for info in BOTS.values() if "old_shamcash" in info]
+    if not BOTS or not any(shared.values()) and not before:
+        return
+    for info in BOTS.values():
+        own = info.pop("old_shamcash", None)
+        if not pay.accounts(info, "shamcash"):
+            info.update(dict(zip(pay.SHAMCASH, [*own, "", "", ""])) if own else {key: shared[key] for key in pay.SHAMCASH})
+        if not info.get("shamcash_api_key"):
+            info["shamcash_api_key"] = shared["shamcash_api_key"]
+    save_bots(BOTS)  # first: a crash here must not lose the only copy
+    for key in shared:
+        SETTINGS.pop(key, None)
+    save_settings_file()
+
+
+_move_to_nps()
+_shamcash_per_bot()
 
 APPROVABLE = ("pending", "verified", "mismatch")  # bot deposit statuses the owner can still decide
 MAX_LOGO_BYTES = 2 * 1024 * 1024
@@ -394,13 +477,15 @@ def _today() -> str:
     return now_local().strftime("%Y-%m-%d")
 
 
-def _usd(amount, currency: str = "USD") -> float:
-    """Manual deposits can be in SYP; dashboards add everything up in USD."""
-    value = float(amount or 0)
-    if (currency or "USD").upper() == "SYP":
-        rate = float(SETTINGS.get("syp_rate") or 0)
-        return value / rate if rate else 0.0
-    return value
+MANUAL_CURRENCIES = {"NPS": "NPS", "USD": "USD", "USDT": "USDT", "SYP": "ليرة قديمة"}
+
+
+def _nps(amount, currency: str | None) -> float:
+    """Manual deposits keep the currency they were paid in; dashboards add everything up in NPS."""
+    value, code = float(amount or 0), (currency or "USD").upper()  # the oldest rows have no currency: dollars
+    if code == "SYP":
+        return value / pay.OLD_PER_NPS
+    return value if code == "NPS" else value * pay.nps_per_dollar(SETTINGS)
 
 
 def _token_in_use(token: str, except_bot: str = "") -> bool:
@@ -464,7 +549,7 @@ def page(request: Request, name: str, active: str, status_code: int = 200, **ext
         "has_bot": bool(bots_of(user)),
         "active": active,
         "counts": nav_counts(user) if role else {"deposits": 0, "withdraws": 0, "support": 0},
-        "rate": SETTINGS.get("syp_rate"),
+        "rate": SETTINGS.get("syp_rate"),  # old pounds; templates show it with |per_dollar
         "first_bot": next(iter(BOTS), None),  # the guided tour opens this bot's page
     }
     ctx.update(extra)
@@ -534,6 +619,7 @@ def owner_dashboard() -> dict:
         per_bot.append({
             "bot": bot,
             "players": len(players),
+            "no_pay": not pay.offered(bot),
             "balances": round(sum(float(p.get("balance") or 0) for p in players), 2),
             "today": round(b_today, 2),
             "pending_d": b_pend_d,
@@ -550,14 +636,14 @@ def owner_dashboard() -> dict:
             pending.append({"kind": "manual", "bot": None, "row": row, "time": row.get("time", "")})
         elif row.get("status") == "approved":
             when = str(row.get("approved_at") or row.get("time") or "")
-            usd = _usd(row.get("amount"), row.get("currency"))
+            value = _nps(row.get("amount"), row.get("currency"))
             if when.startswith(today):
                 c["count"] += 1
-                c["sum"] += usd
-                dep_today += usd
+                c["sum"] += value
+                dep_today += value
                 dep_today_n += 1
             if when[:10] in days:
-                days[when[:10]] += usd
+                days[when[:10]] += value
 
     for name, row in cashiers.items():
         row.update({k: round(v, 2) for k, v in decided.get(name, {"approved": 0.0, "paid": 0.0}).items()})
@@ -585,7 +671,7 @@ def cashier_dashboard(user: str) -> dict:
     today_rows = [r for r in rows if str(r.get("time", "")).startswith(today)]
     return {
         "today_n": len(today_rows),
-        "today_sum": round(sum(_usd(r.get("amount"), r.get("currency")) for r in today_rows), 2),
+        "today_sum": round(sum(_nps(r.get("amount"), r.get("currency")) for r in today_rows), 2),
         "pending": sum(1 for r in rows if r.get("status") == "pending"),
         "recent": rows[:6],
     }
@@ -786,6 +872,7 @@ async def add_bot(fields: dict, token: str) -> None:
         "created": now_local().strftime("%Y-%m-%d %H:%M"),
         "status": "starting",
         "logo": "",
+        "unit": "NPS",
         "syp_rate": SETTINGS["syp_rate"],
         "min_deposit": SETTINGS["min_deposit"],
         "max_deposit": SETTINGS["max_deposit"],
@@ -973,6 +1060,68 @@ async def save_bot_settings(
         request.session["agent_test"] = await _test_agent(info)
         return RedirectResponse(f"/bots/{bot_id}?saved=1#agent", status_code=303)
     return RedirectResponse(f"/bots/{bot_id}?saved=1", status_code=303)
+
+
+@app.post("/bots/{bot_id}/pay")
+async def save_bot_pay(
+    request: Request,
+    bot_id: str,
+    shamcash_secret1: str = Form(""),
+    shamcash_secret2: str = Form(""),
+    shamcash_secret3: str = Form(""),
+    shamcash_api_key: str = Form(""),
+    shamcash_unit: str = Form(""),
+    syriatel_account: str = Form(""),
+    whish_account: str = Form(""),
+    usdt_address: str = Form(""),
+    usdt_network: str = Form("TRC20"),
+):
+    """Where this bot's players pay. An empty account hides the method."""
+    if not require_owner(request):
+        return RedirectResponse("/")
+    info = BOTS.get(bot_id)
+    if not info:
+        return RedirectResponse("/bots")
+    address = usdt_address.strip()
+    if usdt_network not in pay.USDT_NETWORKS or address and not pay.usdt_address_ok(usdt_network, address):
+        return RedirectResponse(f"/bots/{bot_id}?pay_err=1#pay", status_code=303)  # a wrong address loses the money
+    info.update({
+        "shamcash_secret1": shamcash_secret1.strip(),
+        "shamcash_secret2": shamcash_secret2.strip(),
+        "shamcash_secret3": shamcash_secret3.strip(),
+        "shamcash_unit": shamcash_unit if shamcash_unit in ("NPS", "OLD") else "",
+        "syriatel_account": syriatel_account.strip(),
+        "whish_account": whish_account.strip(),
+        "usdt_address": address,
+        "usdt_network": usdt_network,
+    })
+    if shamcash_api_key.strip():  # never sent back to the browser; empty means "keep the current one"
+        info["shamcash_api_key"] = shamcash_api_key.strip()
+    save_bots(BOTS)
+    return RedirectResponse(f"/bots/{bot_id}?pay_ok=1#pay", status_code=303)
+
+
+@app.post("/bots/{bot_id}/channels")
+async def save_bot_channels(request: Request, bot_id: str, channel1: str = Form(""), channel2: str = Form("")):
+    """Channels a player must join before using the bot. Both empty = no condition."""
+    if not require_owner(request):
+        return RedirectResponse("/")
+    info = BOTS.get(bot_id)
+    if not info:
+        return RedirectResponse("/bots")
+    names: list[str] = []
+    problem = ""
+    for typed in filter(None, (channel1.strip(), channel2.strip())):
+        name = channel_name(typed)
+        problem = await channel_problem(bot_id, name) if name else "اكتب معرّف القناة العامة مثل @wolf، أو رابطها t.me/wolf"
+        if problem:  # saving a channel we can't check would be a condition that does nothing
+            return RedirectResponse(f"/bots/{bot_id}?ch_err={quote(problem)}#channels", status_code=303)
+        if name.lower() not in (other.lower() for other in names):
+            names.append(name)
+    info["channel1"], info["channel2"] = [*names, "", ""][:2]
+    forget_joined(bot_id)
+    save_bots(BOTS)
+    return RedirectResponse(f"/bots/{bot_id}?ch_ok=1#channels", status_code=303)
 
 
 @app.post("/bots/{bot_id}/identity")
@@ -1175,7 +1324,7 @@ async def approve_bot_deposit(request: Request, bot_id: str, deposit_id: str, ne
     row = _find(info.get("bot_deposits"), deposit_id)
     # Status is changed BEFORE any await, so a double click can't credit twice.
     if row and row.get("status") in APPROVABLE:
-        credit = _money(row.get("credit_usd", row.get("amount")))  # verified amount, not the typed one
+        credit = _money(row.get("credit", row.get("amount")))  # verified amount, not the typed one
         player = (info.get("players") or {}).get(str(row.get("telegram_id")))
         bonus = apply_deposit_bonus(player, credit)  # percent coupon the player activated earlier
         row["status"] = "approved"
@@ -1333,6 +1482,7 @@ async def create_offer(
         "code": code,
         "kind": kind,
         "value": value,
+        "unit": "NPS",
         "max_uses": max_uses,
         "used": 0,
         "note": note.strip(),
@@ -1391,7 +1541,7 @@ async def deposits_page(request: Request):
             bot_rows.append({"bot": bot, "row": row})
     bot_rows.sort(key=lambda item: str(item["row"].get("time", "")), reverse=True)
     return page(request, "deposits.html", "deposits", deposits=rows, bot_rows=bot_rows[:200],
-                status=status, my_bots=bots_of(user))
+                status=status, my_bots=bots_of(user), currencies=MANUAL_CURRENCIES)
 
 
 @app.post("/deposits")
@@ -1399,9 +1549,9 @@ async def add_deposit(
     request: Request,
     player: str = Form(...),
     amount: float = Form(...),
-    currency: str = Form("USD"),
+    currency: str = Form("NPS"),
     tx_id: str = Form(...),
-    method: str = Form("ShamCash"),
+    method: str = Form("shamcash"),
     note: str = Form(""),
 ):
     user = require_login(request)
@@ -1409,8 +1559,8 @@ async def add_deposit(
         return RedirectResponse("/login")
     if not can(user, "requests"):
         return RedirectResponse("/", status_code=303)
-    tx = tx_id.strip()
-    if not tx or not player.strip() or not math.isfinite(amount) or amount <= 0:
+    tx, currency = tx_id.strip(), currency.strip().upper()
+    if currency not in MANUAL_CURRENCIES or method not in pay.METHODS or not tx or not player.strip() or not math.isfinite(amount) or amount <= 0:
         return RedirectResponse("/deposits?bad=1", status_code=303)
     if tx_already_used(tx):  # checks this page AND every bot's requests
         return RedirectResponse("/deposits?dup=1", status_code=303)
@@ -1419,9 +1569,9 @@ async def add_deposit(
         "id": secrets.token_hex(4),
         "player": player.strip(),
         "amount": amount,
-        "currency": currency.strip().upper() or "USD",
+        "currency": currency,
         "tx_id": tx,
-        "method": method.strip() or "ShamCash",
+        "method": pay.label(method),
         "note": note.strip(),
         "cashier": user,
         "status": "pending",
@@ -1552,31 +1702,7 @@ async def save_prices(
 async def settings_page(request: Request):
     if not require_owner(request):
         return RedirectResponse("/")
-    return page(request, "settings.html", "settings", settings=SETTINGS,
-                old_shamcash=[bot for bot in BOTS.values() if bot.get("old_shamcash")])
-
-
-@app.post("/settings")
-async def save_settings(
-    request: Request,
-    shamcash_api_key: str = Form(""),
-    shamcash_secret1: str = Form(""),
-    shamcash_secret2: str = Form(""),
-    shamcash_secret3: str = Form(""),
-):
-    if not require_owner(request):
-        return RedirectResponse("/")
-    SETTINGS.update({
-        "shamcash_secret1": shamcash_secret1.strip(),
-        "shamcash_secret2": shamcash_secret2.strip(),
-        "shamcash_secret3": shamcash_secret3.strip(),
-    })
-    if shamcash_api_key.strip():  # never sent back to the browser; empty means "keep the current one"
-        SETTINGS["shamcash_api_key"] = shamcash_api_key.strip()
-    save_settings_file()
-    if [info.pop("old_shamcash") for info in BOTS.values() if "old_shamcash" in info]:  # the owner has now decided
-        save_bots(BOTS)
-    return RedirectResponse("/settings?saved=1", status_code=303)
+    return page(request, "settings.html", "settings", settings=SETTINGS)
 
 
 @app.post("/settings/owner")
